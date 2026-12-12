@@ -580,4 +580,4 @@ Both GTK crates are behind their latest releases (0.9 vs 0.11.5 and 0.4 vs 0.9.0
 
 - Competitor analysis: `docs/RESEARCH.md` (Walker, omarchy-tiny-launcher, fsel)
 - Research and interviews: none; the author is the only user
-- Design references: Terminal Noir palette 0.4.0 (`~/hub/projects/devtools/terminalnoir/palette/palette.json`)
+- Design references: Terminal Noir palette 0.4.0 ([`palette/palette.json`](https://github.com/noir-desktop/noir-palette/blob/main/palette/palette.json) in `noir-desktop/noir-palette`)

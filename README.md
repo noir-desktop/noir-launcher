@@ -99,7 +99,7 @@ The script file must be executable. By default the launcher reads `~/.dotfiles/b
 |---|---|
 | `NOIR_LAUNCHER_SCRIPT_DIRS` | Directories to scan for scripts, separated by `:`. |
 | `TERMINAL` | Terminal used for scripts with `terminal true`. Defaults to `ghostty`. |
-| `GSK_RENDERER=cairo` | Draws on the CPU. Starts faster on the maintainer's machine; see [`docs/MVP-SCOPE.md`](docs/MVP-SCOPE.md) for the measurements. |
+| `GSK_RENDERER=cairo` | Draws on the CPU. Starts faster on the maintainer's machine. |
 
 ### Configuration
 
@@ -145,7 +145,7 @@ cargo clippy -- -D warnings
 cargo test
 ```
 
-`sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`. Project documents live in [`docs/`](docs/): the brief, the PRD, the MVP scope and the design.
+`sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`.
 
 ## Security
 
@@ -160,7 +160,7 @@ cargo test
 
 ## Contributing
 
-Issues are welcome. The maintainer prioritizes contributions that fit the three core jobs and the supported setup. See the [MVP scope](docs/MVP-SCOPE.md).
+Issues are welcome. The maintainer prioritizes contributions that fit the three core jobs and the supported setup.
 
 ## Acknowledgements
 

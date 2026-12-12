@@ -145,7 +145,7 @@ cargo clippy -- -D warnings
 cargo test
 ```
 
-`sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`. Project documents live in [`docs/`](docs/): the brief, the PRD, the MVP scope and the design. `AGENTS.md` holds instructions for AI coding agents; humans can ignore it.
+`sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`. Project documents live in [`docs/`](docs/): the brief, the PRD, the MVP scope and the design.
 
 ## Security
 

@@ -8,7 +8,7 @@ If you open apps, do quick math and run shell scripts throughout the day, Vicina
 
 ![noir-launcher open over the desktop with the query "spot": a centered box with an amber border lists Spotify first, then other apps and a Scripts menu, each with an icon on the left and its category on the right](screenshots/app-search.jpg)
 
-**Status:** alpha. The supported setup is CachyOS with Umbriel. The niri shortcut example is for users with a compatible layer-shell session.
+**Status:** alpha. The supported setups are CachyOS with Umbriel and CachyOS with Niri, both tested.
 
 ## Features
 

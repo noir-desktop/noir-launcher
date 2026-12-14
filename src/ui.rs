@@ -17,6 +17,7 @@ use gtk4::{
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
+use crate::anim;
 use crate::config;
 use crate::desktop::{load_desktop_apps, DesktopApp};
 use crate::dmenu::DmenuEntry;
@@ -289,14 +290,17 @@ pub fn run(start_time: Instant, initial_args: &[&str]) -> glib::ExitCode {
                 entry.set_position(-1);
             }
         } else {
-            let visibility = if window.is_visible() {
+            let visibility = if window.is_visible() && !anim::is_closing() {
                 Visibility::Shown
             } else {
                 Visibility::Hidden
             };
             match visibility.toggled() {
-                Visibility::Shown => window.present(),
-                Visibility::Hidden => window.hide(),
+                Visibility::Shown => {
+                    window.present();
+                    anim::reopen();
+                }
+                Visibility::Hidden => anim::close(&window),
             }
         }
 
@@ -722,7 +726,7 @@ fn build_window(
     scrolled.set_visible(false);
     container.append(&scrolled);
 
-    window.set_child(Some(&container));
+    anim::install(&window, &container);
 
     // Hides the inline output block and restores the normal list divider.
     let clear_inline_output: Rc<dyn Fn()> = {
@@ -870,9 +874,14 @@ fn build_window(
                 None if query.trim().is_empty() => top_level_entries(&catalog),
                 None => rank_items(query, &catalog, config::get().window.max_results, &usage),
             };
+            let was_visible = scrolled.is_visible();
             populate_list(&list_box, &ranked);
             *current_results.borrow_mut() = ranked;
-            scrolled.set_visible(!current_results.borrow().is_empty());
+            let visible = !current_results.borrow().is_empty();
+            scrolled.set_visible(visible);
+            if visible && !was_visible {
+                anim::cascade_in(&list_box);
+            }
         })
     };
 
@@ -957,7 +966,7 @@ fn build_window(
             if let Some(window) = window.upgrade() {
                 let execution = execute_item(&item);
                 if execution != Execution::KeepOpen {
-                    window.hide();
+                    anim::close(&window);
                 }
                 if execution == Execution::Launched {
                     if let (Some(path), Some(key)) = (&usage_path, usage_key(&item)) {
@@ -1001,7 +1010,7 @@ fn build_window(
                         entry.set_text("");
                         refresh_list("", false);
                     } else if let Some(window) = window.upgrade() {
-                        window.hide();
+                        anim::close(&window);
                     }
                     glib::Propagation::Stop
                 }
@@ -1058,12 +1067,12 @@ fn build_window(
 
     window.connect_is_active_notify(|window| {
         if window.is_visible() && !window.is_active() {
-            window.hide();
+            anim::close(window);
         }
     });
 
     window.connect_close_request(|window| {
-        window.hide();
+        anim::close(window);
         glib::Propagation::Stop
     });
 

@@ -1,5 +1,6 @@
 //! Settings loaded from `~/.config/noir-launcher/config.json`.
 
+use crate::motion::MotionConfig;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
 
@@ -12,6 +13,7 @@ const MAX_MAX_RESULTS: i64 = 20;
 const MIN_RADIUS: i64 = 0;
 const MAX_RADIUS: i64 = 24;
 const MAX_FONT_LEN: usize = 64;
+const MAX_MOTION_SPEED: f64 = 3.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowConfig {
@@ -44,12 +46,13 @@ pub struct Theme {
     pub radius: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub window: WindowConfig,
     pub terminal: String,
     pub script_dirs: Option<Vec<PathBuf>>,
     pub theme: Theme,
+    pub motion: MotionConfig,
 }
 
 impl Default for WindowConfig {
@@ -102,6 +105,7 @@ impl Default for Config {
             terminal: "ghostty".to_string(),
             script_dirs: None,
             theme: Theme::default(),
+            motion: MotionConfig::default(),
         }
     }
 }
@@ -311,6 +315,53 @@ fn parse_theme(value: &serde_json::Value, config: &mut Config, warnings: &mut Ve
     }
 }
 
+fn read_speed(value: &serde_json::Value) -> Option<f64> {
+    value
+        .as_f64()
+        .filter(|speed| speed.is_finite() && (0.0..=MAX_MOTION_SPEED).contains(speed))
+}
+
+fn parse_motion(value: &serde_json::Value, config: &mut Config, warnings: &mut Vec<String>) {
+    let Some(motion) = value.get("motion") else {
+        return;
+    };
+    let Some(object) = motion.as_object() else {
+        warnings.push("motion: invalid object, using defaults".to_string());
+        return;
+    };
+    if let Some(raw) = object.get("reduce") {
+        match raw.as_bool() {
+            Some(reduce) => config.motion.reduce = reduce,
+            None => warnings.push("motion.reduce: invalid value, using default".to_string()),
+        }
+    }
+    if let Some(raw) = object.get("speed") {
+        match read_speed(raw) {
+            Some(speed) => config.motion.speed = speed,
+            None => warnings.push("motion.speed: invalid value, using default".to_string()),
+        }
+    }
+    if let Some(raw) = object.get("surfaces") {
+        let Some(surfaces) = raw.as_object() else {
+            warnings.push("motion.surfaces: invalid object, using defaults".to_string());
+            return;
+        };
+        for (name, raw) in surfaces {
+            let slot = match name.as_str() {
+                "window" => &mut config.motion.window,
+                "list" => &mut config.motion.list,
+                _ => continue,
+            };
+            match read_speed(raw) {
+                Some(speed) => *slot = speed,
+                None => warnings.push(format!(
+                    "motion.surfaces.{name}: invalid value, using default"
+                )),
+            }
+        }
+    }
+}
+
 /// Parses config JSON leniently: one bad key never discards the whole file.
 pub fn parse_config(json: &str, home: Option<&Path>) -> (Config, Vec<String>) {
     let value: serde_json::Value = match serde_json::from_str(json) {
@@ -328,6 +379,7 @@ pub fn parse_config(json: &str, home: Option<&Path>) -> (Config, Vec<String>) {
     parse_terminal(&value, &mut config, &mut warnings);
     parse_script_dirs(&value, home, &mut config, &mut warnings);
     parse_theme(&value, &mut config, &mut warnings);
+    parse_motion(&value, &mut config, &mut warnings);
     (config, warnings)
 }
 
@@ -883,5 +935,38 @@ list.results-list row.result-row.calc-row .row-subtitle {
         let rendered = render_css(include_str!("style.css"), &config.theme);
         assert!(!rendered.contains("{{"));
         assert!(!rendered.contains("}}"));
+    }
+
+    #[test]
+    fn motion_defaults_are_normal_speed() {
+        let (config, warnings) = parse_config("{}", None);
+        assert!(warnings.is_empty());
+        assert_eq!(config.motion, MotionConfig::default());
+    }
+
+    #[test]
+    fn motion_block_is_parsed() {
+        let json = r#"{"motion":{"reduce":true,"speed":1.5,"surfaces":{"window":0,"list":2}}}"#;
+        let (config, warnings) = parse_config(json, None);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(config.motion.reduce);
+        assert_eq!(config.motion.speed, 1.5);
+        assert_eq!(config.motion.window, 0.0);
+        assert_eq!(config.motion.list, 2.0);
+    }
+
+    #[test]
+    fn motion_invalid_values_warn_and_keep_defaults() {
+        let json = r#"{"motion":{"reduce":"yes","speed":9,"surfaces":{"window":-1,"dock":1}}}"#;
+        let (config, warnings) = parse_config(json, None);
+        assert_eq!(config.motion, MotionConfig::default());
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+    }
+
+    #[test]
+    fn motion_bad_object_warns() {
+        let (config, warnings) = parse_config(r#"{"motion":3}"#, None);
+        assert_eq!(config.motion, MotionConfig::default());
+        assert_eq!(warnings.len(), 1);
     }
 }

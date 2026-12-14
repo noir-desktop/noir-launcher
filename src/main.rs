@@ -1,3 +1,4 @@
+mod anim;
 mod calc;
 mod cli;
 mod config;
@@ -6,6 +7,7 @@ mod dmenu;
 mod emojis;
 mod exec;
 mod icons;
+mod motion;
 mod scripts;
 mod search;
 mod ui;

@@ -147,9 +147,19 @@ cargo test
 
 `sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`.
 
+The default colors and motion numbers come from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) crate (tag `v0.1.0`, pinned in `Cargo.lock`). To develop against a sibling checkout, add an untracked `.cargo/config.toml`:
+
+```toml
+[patch."https://github.com/noir-desktop/noir-ui"]
+noir-ui = { path = "../noir-ui/rust" }
+```
+
+Packagers: a source tarball holds no git history, so let Cargo fetch the git dependency with `cargo fetch --locked` before building offline.
+
 ## Security
 
 - **Network:** none. The program has no network code and no telemetry.
+- **Theme tokens:** the `noir-ui` crate is compiled in and runs no network code; it ships color and motion constants only.
 - **D-Bus:** the single-instance mechanism uses the session bus under the name `dev.nandomoreira.noir-launcher`. Any process of the same user session can ask the running launcher to show or hide its window. The call carries no data.
 - **Clipboard:** Enter on a calculator result sends that value to `wl-copy` on the local Wayland clipboard.
 - **Commands:** the launcher uses `setsid -f` to start apps and scripts as your user. It runs a `.desktop` file's `Exec` line through `sh -c` after removing field codes. Entries that request a terminal run through `TERMINAL`, which defaults to `ghostty`.

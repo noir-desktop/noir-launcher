@@ -42,21 +42,25 @@ pub enum Glyph {
 }
 
 impl Glyph {
-    fn svg(self) -> &'static str {
+    fn file_name(self) -> &'static str {
         match self {
-            Self::Package => include_str!("../assets/icons/package.svg"),
-            Self::Globe => include_str!("../assets/icons/globe.svg"),
-            Self::Settings => include_str!("../assets/icons/settings.svg"),
-            Self::Terminal => include_str!("../assets/icons/terminal.svg"),
-            Self::Calculator => include_str!("../assets/icons/calculator.svg"),
-            Self::Folder => include_str!("../assets/icons/folder.svg"),
-            Self::Clipboard => include_str!("../assets/icons/clipboard.svg"),
-            Self::Image => include_str!("../assets/icons/image.svg"),
-            Self::Link => include_str!("../assets/icons/link.svg"),
-            Self::FileText => include_str!("../assets/icons/file-text.svg"),
-            Self::Search => include_str!("../assets/icons/search.svg"),
-            Self::LayoutGrid => include_str!("../assets/icons/layout-grid.svg"),
+            Self::Package => "package",
+            Self::Globe => "globe",
+            Self::Settings => "settings",
+            Self::Terminal => "terminal",
+            Self::Calculator => "calculator",
+            Self::Folder => "folder",
+            Self::Clipboard => "clipboard",
+            Self::Image => "image",
+            Self::Link => "link",
+            Self::FileText => "file-text",
+            Self::Search => "search",
+            Self::LayoutGrid => "layout-grid",
         }
+    }
+
+    fn svg(self) -> &'static str {
+        noir_ui::icons::svg(self.file_name()).expect("noir-ui icon set has this glyph")
     }
 }
 
@@ -208,6 +212,29 @@ mod tests {
             category: category.to_string(),
             terminal: false,
             output: false,
+        }
+    }
+
+    #[test]
+    fn every_glyph_renders_svg_from_the_crate() {
+        for glyph in [
+            Glyph::Package,
+            Glyph::Globe,
+            Glyph::Settings,
+            Glyph::Terminal,
+            Glyph::Calculator,
+            Glyph::Folder,
+            Glyph::Clipboard,
+            Glyph::Image,
+            Glyph::Link,
+            Glyph::FileText,
+            Glyph::Search,
+            Glyph::LayoutGrid,
+        ] {
+            assert!(
+                glyph.svg().starts_with("<svg"),
+                "{glyph:?} has no embedded svg"
+            );
         }
     }
 

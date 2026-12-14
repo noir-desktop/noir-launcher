@@ -147,7 +147,7 @@ cargo test
 
 `sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`.
 
-The default colors and motion numbers come from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) crate (tag `v0.1.0`, pinned in `Cargo.lock`). To develop against a sibling checkout, add an untracked `.cargo/config.toml`:
+The default colors, motion numbers and Lucide icons come from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) crate (tag `v0.2.0`, pinned in `Cargo.lock`). To develop against a sibling checkout, add an untracked `.cargo/config.toml`:
 
 ```toml
 [patch."https://github.com/noir-desktop/noir-ui"]
@@ -159,7 +159,7 @@ Packagers: a source tarball holds no git history, so let Cargo fetch the git dep
 ## Security
 
 - **Network:** none. The program has no network code and no telemetry.
-- **Theme tokens:** the `noir-ui` crate is compiled in and runs no network code; it ships color and motion constants only.
+- **Theme tokens:** the `noir-ui` crate is compiled in and runs no network code; it ships color and motion constants plus the Lucide icon set only.
 - **D-Bus:** the single-instance mechanism uses the session bus under the name `dev.nandomoreira.noir-launcher`. Any process of the same user session can ask the running launcher to show or hide its window. The call carries no data.
 - **Clipboard:** Enter on a calculator result sends that value to `wl-copy` on the local Wayland clipboard.
 - **Commands:** the launcher uses `setsid -f` to start apps and scripts as your user. It runs a `.desktop` file's `Exec` line through `sh -c` after removing field codes. Entries that request a terminal run through `TERMINAL`, which defaults to `ghostty`.
@@ -177,6 +177,7 @@ Issues are welcome. The maintainer prioritizes contributions that fit the three 
 - [Vicinae](https://github.com/vicinaehq/vicinae), the launcher this one replaces for the author, and the reference for the layout.
 - [Walker](https://github.com/abenz1267/walker), [Fuzzel](https://codeberg.org/dnkl/fuzzel) and [omarchy-tiny-launcher](https://github.com/omacom/omarchy-tiny-launcher) for showing how small a launcher can be.
 - [Terminal Noir](https://terminalnoir.web.app), the color theme.
+- [Lucide](https://lucide.dev), the icon set, embedded through the `noir-ui` crate.
 
 ## License
 

@@ -67,14 +67,15 @@ impl Default for WindowConfig {
 
 impl Default for Colors {
     fn default() -> Self {
+        use noir_ui::tokens::dark;
         Self {
-            background: "#0B0B0C".to_string(),
-            accent: "#F5A623".to_string(),
-            surface: "#121214".to_string(),
-            selected: "#18181B".to_string(),
-            border: "#222226".to_string(),
-            foreground: "#F4F4F5".to_string(),
-            muted: "#A1A1AA".to_string(),
+            background: dark::SURFACE_BASE.to_string(),
+            accent: dark::ACCENT_PRIMARY.to_string(),
+            surface: dark::SURFACE_RAISED.to_string(),
+            selected: dark::SURFACE_ELEVATED.to_string(),
+            border: dark::SURFACE_BORDER.to_string(),
+            foreground: dark::TEXT_PRIMARY.to_string(),
+            muted: dark::TEXT_MUTED.to_string(),
         }
     }
 }
@@ -527,6 +528,19 @@ mod tests {
         assert_eq!(config.window.max_results, 8);
         assert_eq!(config.terminal, "ghostty");
         assert_eq!(config.script_dirs, None);
+    }
+
+    #[test]
+    fn default_colors_match_noir_ui_tokens() {
+        use noir_ui::tokens::dark;
+        let colors = Colors::default();
+        assert_eq!(colors.background, dark::SURFACE_BASE);
+        assert_eq!(colors.accent, dark::ACCENT_PRIMARY);
+        assert_eq!(colors.surface, dark::SURFACE_RAISED);
+        assert_eq!(colors.selected, dark::SURFACE_ELEVATED);
+        assert_eq!(colors.border, dark::SURFACE_BORDER);
+        assert_eq!(colors.foreground, dark::TEXT_PRIMARY);
+        assert_eq!(colors.muted, dark::TEXT_MUTED);
     }
 
     #[test]

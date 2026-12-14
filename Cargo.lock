@@ -489,8 +489,14 @@ version = "0.4.0"
 dependencies = [
  "gtk4",
  "gtk4-layer-shell",
+ "noir-ui",
  "serde_json",
 ]
+
+[[package]]
+name = "noir-ui"
+version = "0.1.0"
+source = "git+https://github.com/noir-desktop/noir-ui?tag=v0.1.0#acbde2cd814e42f76caaaa2c4895055d04439e3f"
 
 [[package]]
 name = "pango"

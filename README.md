@@ -28,14 +28,14 @@ Requirements:
 - The shortcut also uses `gdbus`. App and script launching uses `setsid`. Both are available on the supported setup.
 
 ```sh
-git clone https://github.com/nandomoreirame/noir-launcher.git
+git clone --recurse-submodules https://github.com/nandomoreirame/noir-launcher.git
 cd noir-launcher
 sh scripts/install.sh
 ```
 
 The installer builds the release binary and copies two files into `~/.local/bin`: `noir-launcher` and `noir-launcher-toggle`. Pass `--prefix DIR` to install under another directory, or `--skip-build` to copy an existing release build. Run `sh scripts/install.sh --uninstall` to remove both files.
 
-Optionally, run `sh install-scripts.sh` to install the bundled helper scripts from `bin/` (`clip-pick`, `clip-clear`, `translate`, `obsidian-note`) into `~/.local/bin` and `~/.local/share/noir-launcher/scripts` (use `sh install-scripts.sh --uninstall` to remove them).
+Optionally, run `sh install-scripts.sh` to install the helper scripts from [noir-scripts](https://github.com/noir-desktop/noir-scripts) (`clip-pick`, `clip-clear`, `translate`, `obsidian-note`, vendored as a submodule at `vendor/noir-scripts`) into `~/.local/bin` and `~/.local/share/noir-launcher/scripts` (use `sh install-scripts.sh --uninstall` to remove them). A clone without `--recurse-submodules` holds an empty `vendor/noir-scripts`; run `git submodule update --init` in that case.
 
 Run `noir-launcher-toggle` to start the resident process and show the window. Run it again to hide the window.
 

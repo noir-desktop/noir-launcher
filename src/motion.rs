@@ -4,18 +4,19 @@
 //! This module is pure (no GTK) so it can move into a shared crate later.
 //! The tokens mirror `noir-shell/shell/Motion.qml`; the shell uses Qt's
 //! `SpringAnimation` units, so the equivalent physical values are listed here.
+//! Rise and cascade step come from the `noir-ui` crate (`tokens::motion`).
 //!
 //! | Token        | noir-shell (Qt units) | Here (k, c, m)            |
 //! |--------------|-----------------------|---------------------------|
 //! | entry spring | stiffness 3.0 / 0.25  | 280, 24, 1 (zeta ~0.72)   |
 //! | exit spring  | damping 1.0           | critical (zeta = 1)       |
-//! | rise         | riseDistance 8        | `RISE_PX`                 |
-//! | cascade step | cascadeStepMs 30      | `CASCADE_STEP_MS`         |
+//! | rise         | riseDistance 8        | `RISE_PX` (`RISE_DISTANCE`) |
+//! | cascade step | cascadeStepMs 30      | `CASCADE_STEP_MS` (`CASCADE_STEP_MS`) |
 
 /// Pixels a surface travels while it enters.
-pub const RISE_PX: f64 = 8.0;
+pub const RISE_PX: f64 = noir_ui::tokens::motion::RISE_DISTANCE;
 /// Delay between consecutive list rows, before the speed multiplier.
-pub const CASCADE_STEP_MS: f64 = 30.0;
+pub const CASCADE_STEP_MS: f64 = noir_ui::tokens::motion::CASCADE_STEP_MS as f64;
 /// Rows beyond this index arrive together with the last cascaded row.
 pub const CASCADE_MAX_ROWS: usize = 8;
 /// Longest frame step the solver accepts, so a hitch slows motion down

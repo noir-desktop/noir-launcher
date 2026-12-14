@@ -37,6 +37,8 @@ pub enum Glyph {
     Image,
     Link,
     FileText,
+    Search,
+    LayoutGrid,
 }
 
 impl Glyph {
@@ -52,6 +54,8 @@ impl Glyph {
             Self::Image => include_str!("../assets/icons/image.svg"),
             Self::Link => include_str!("../assets/icons/link.svg"),
             Self::FileText => include_str!("../assets/icons/file-text.svg"),
+            Self::Search => include_str!("../assets/icons/search.svg"),
+            Self::LayoutGrid => include_str!("../assets/icons/layout-grid.svg"),
         }
     }
 }
@@ -69,6 +73,8 @@ pub fn glyph_by_name(name: &str) -> Option<Glyph> {
         "package" => Some(Glyph::Package),
         "settings" => Some(Glyph::Settings),
         "calculator" => Some(Glyph::Calculator),
+        "search" => Some(Glyph::Search),
+        "layout-grid" | "grid" => Some(Glyph::LayoutGrid),
         _ => None,
     }
 }
@@ -97,29 +103,34 @@ pub fn glyph_for(kind: &EntryKind) -> Option<Glyph> {
 /// Renders an embedded glyph at 18 px with the given stroke color, caching
 /// the resulting texture per `(glyph, color)` so repeated rows reuse it.
 pub fn glyph_image(glyph: Glyph, color: &str) -> Image {
+    glyph_image_sized(glyph, color, GLYPH_SIZE)
+}
+
+/// Renders an embedded glyph at `size` px with the given stroke color, caching
+/// the resulting texture per `(glyph, color, size)`.
+pub fn glyph_image_sized(glyph: Glyph, color: &str, size: i32) -> Image {
     thread_local! {
-        static CACHE: RefCell<HashMap<(Glyph, String), gdk::Texture>> =
+        static CACHE: RefCell<HashMap<(Glyph, String, i32), gdk::Texture>> =
             RefCell::new(HashMap::new());
     }
-    let cached = CACHE.with(|cache| cache.borrow().get(&(glyph, color.to_string())).cloned());
+    let cached = CACHE.with(|cache| {
+        cache
+            .borrow()
+            .get(&(glyph, color.to_string(), size))
+            .cloned()
+    });
     if let Some(texture) = cached {
         return Image::from_paintable(Some(&texture));
     }
     let svg = glyph.svg().replace("currentColor", color);
     let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(svg.into_bytes()));
-    match Pixbuf::from_stream_at_scale(
-        &stream,
-        GLYPH_SIZE,
-        GLYPH_SIZE,
-        true,
-        gio::Cancellable::NONE,
-    ) {
+    match Pixbuf::from_stream_at_scale(&stream, size, size, true, gio::Cancellable::NONE) {
         Ok(pixbuf) => {
             let texture = gdk::Texture::for_pixbuf(&pixbuf);
             CACHE.with(|cache| {
                 cache
                     .borrow_mut()
-                    .insert((glyph, color.to_string()), texture.clone());
+                    .insert((glyph, color.to_string(), size), texture.clone());
             });
             Image::from_paintable(Some(&texture))
         }

@@ -731,22 +731,33 @@ mod theme_tests {
 }
 
 .launcher-box {
+  background-color: #121214;
+  border: 1px solid #222226;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.search-bar {
   background-color: #0B0B0C;
-  border: 2px solid #F5A623;
-  border-radius: 8px;
-  padding: 12px 18px;
+  border: 1px solid #F5A623;
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 0 8px;
+}
+
+.search-icon {
+  color: #A1A1AA;
 }
 
 .submenu-badge {
   color: #F5A623;
-  background-color: #18181B;
-  border: 1px solid #222226;
+  background-color: alpha(#F5A623, 0.15);
   border-radius: 6px;
   padding: 2px 8px;
   font-family: "Inter", sans-serif;
   font-size: 12px;
   font-weight: 600;
-  margin-right: 8px;
+  margin-right: 4px;
 }
 
 entry.search-input {
@@ -759,8 +770,8 @@ entry.search-input {
   border: none;
   outline: none;
   box-shadow: none;
-  min-height: 40px;
-  padding: 0 10px;
+  min-height: 46px;
+  padding: 0 4px;
 }
 
 entry.search-input text {
@@ -772,13 +783,76 @@ entry.search-input placeholder {
   opacity: 1;
 }
 
+.esc-badge {
+  background-color: #18181B;
+  color: #A1A1AA;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.filter-chip {
+  background: none;
+  background-color: #121214;
+  color: #F4F4F5;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 999px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.filter-chip.active {
+  background-color: alpha(#F5A623, 0.15);
+  color: #F5A623;
+}
+
+button.filter-chip.disabled {
+  background-color: #121214;
+  color: #A1A1AA;
+}
+
+button.grid-chip {
+  background: none;
+  background-color: #18181B;
+  color: #A1A1AA;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 999px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+button.grid-chip.active {
+  background-color: alpha(#F5A623, 0.15);
+  color: #F5A623;
+}
+
+.section-divider {
+  background-color: #222226;
+  min-height: 1px;
+}
+
+.section-header {
+  color: #A1A1AA;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 0;
+}
+
 .results-scroll {
   background: transparent;
-  /* GTK leaves 8px under the list; the Paper design closes the box after 12px of padding. */
   margin-bottom: -8px;
   margin-top: 0;
-  border-top: 1px solid #222226;
-  padding-top: 8px;
 }
 
 list.results-list {
@@ -787,9 +861,9 @@ list.results-list {
 
 list.results-list row.result-row {
   background: transparent;
-  border-radius: 8px;
-  min-height: 40px;
-  padding: 0 10px;
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 6px 12px;
 }
 
 list.results-list row.result-row + row.result-row {
@@ -800,15 +874,27 @@ list.results-list row.result-row:selected {
   background-color: #18181B;
 }
 
+list.results-list row.result-row:selected .row-title {
+  color: #F5A623;
+}
+
+list.results-list row.section-header-row {
+  background: transparent;
+  padding: 2px 0;
+  min-height: 20px;
+}
+
+list.results-list row.section-divider-row {
+  background: transparent;
+  padding: 4px 0;
+  min-height: 9px;
+}
+
 .row-title {
   color: #F4F4F5;
   font-family: "Inter", sans-serif;
   font-size: 14px;
-  font-weight: 600;
-}
-
-list.results-list row.result-row:selected .row-title {
-  color: #F5A623;
+  font-weight: 500;
 }
 
 .row-subtitle {
@@ -817,15 +903,41 @@ list.results-list row.result-row:selected .row-title {
   font-size: 12px;
 }
 
-list.results-list row.result-row.calc-row .row-title,
-list.results-list row.result-row.calc-row .row-subtitle {
-  font-family: "JetBrains Mono", monospace;
-}
-
 .row-category {
   color: #A1A1AA;
   font-family: "Inter", sans-serif;
   font-size: 12px;
+}
+
+list.results-list row.result-row:selected .row-category {
+  color: #F4F4F5;
+}
+
+.calc-result {
+  color: #F4F4F5;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+flowbox.grid-list {
+  background: transparent;
+}
+
+flowbox.grid-list flowboxchild.grid-item {
+  background-color: #0B0B0C;
+  border: 1px solid #222226;
+  border-radius: 12px;
+  padding: 12px 8px;
+}
+
+flowbox.grid-list flowboxchild.grid-item:selected {
+  background-color: #18181B;
+  border-color: #F5A623;
+}
+
+flowbox.grid-list .emoji-glyph {
+  font-size: 32px;
 }
 
 .app-icon {
@@ -843,19 +955,36 @@ list.results-list row.result-row.calc-row .row-subtitle {
   font-size: 20px;
 }
 
-.results-scroll.no-divider {
-  border-top: none;
-  padding-top: 0;
+.empty-state {
+  padding: 32px 0;
+}
+
+.empty-title {
+  color: #F4F4F5;
+  font-family: "Inter", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.empty-subtitle {
+  color: #A1A1AA;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+}
+
+.launcher-footer {
+  color: #A1A1AA;
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
 }
 
 .inline-output-section {
-  border-top: 1px solid #222226;
-  padding-top: 8px;
-  margin-bottom: 8px;
+  padding-top: 4px;
+  margin-bottom: 4px;
 }
 
 .inline-output-scroll {
-  background-color: #121214;
+  background-color: #0B0B0C;
   border: 1px solid #222226;
   border-radius: 8px;
 }

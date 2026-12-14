@@ -159,6 +159,25 @@ fn rank_matches(
     results
 }
 
+/// Top-level filter chip active in the launcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilterMode {
+    All,
+    Applications,
+    Scripts,
+}
+
+impl FilterMode {
+    /// Cycles `All -> Applications -> Scripts -> All`.
+    pub fn next(self) -> Self {
+        match self {
+            Self::All => Self::Applications,
+            Self::Applications => Self::Scripts,
+            Self::Scripts => Self::All,
+        }
+    }
+}
+
 /// Returns the category entries for top-level browsing, in catalog order.
 pub fn top_level_entries(items: &[SearchItem]) -> Vec<SearchItem> {
     items
@@ -166,6 +185,77 @@ pub fn top_level_entries(items: &[SearchItem]) -> Vec<SearchItem> {
         .filter(|item| matches!(item.kind, EntryKind::Submenu { .. }))
         .cloned()
         .collect()
+}
+
+/// Returns the section header label for an entry kind.
+pub fn section_label(kind: &EntryKind) -> &'static str {
+    match kind {
+        EntryKind::App { .. } => "Applications",
+        EntryKind::Script { .. } => "Scripts",
+        EntryKind::Calc { .. } => "Calculator",
+        EntryKind::Submenu { .. } => "Categories",
+        EntryKind::Settings => "Settings",
+        EntryKind::Copy { .. } => "Actions",
+        EntryKind::Emoji { .. } => "Emojis",
+    }
+}
+
+/// Groups item indices by section label in first-seen order.
+pub fn group_sections(items: &[SearchItem]) -> Vec<(&'static str, Vec<usize>)> {
+    let mut groups: Vec<(&'static str, Vec<usize>)> = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let label = section_label(&item.kind);
+        if let Some((_, indices)) = groups.iter_mut().find(|(l, _)| *l == label) {
+            indices.push(idx);
+        } else {
+            groups.push((label, vec![idx]));
+        }
+    }
+    groups
+}
+
+/// Lists or ranks items according to the active top-level filter chip.
+pub fn browse_entries(
+    mode: FilterMode,
+    query: &str,
+    catalog: &[SearchItem],
+    limit: usize,
+    usage: &UsageStore,
+) -> Vec<SearchItem> {
+    let trimmed = query.trim();
+    match mode {
+        FilterMode::All => {
+            if trimmed.is_empty() {
+                top_level_entries(catalog)
+            } else {
+                rank_items(trimmed, catalog, limit, usage)
+            }
+        }
+        FilterMode::Applications => {
+            let filtered: Vec<SearchItem> = catalog
+                .iter()
+                .filter(|item| matches!(item.kind, EntryKind::App { .. }))
+                .cloned()
+                .collect();
+            if trimmed.is_empty() {
+                filtered
+            } else {
+                rank_items(trimmed, &filtered, limit, usage)
+            }
+        }
+        FilterMode::Scripts => {
+            let filtered: Vec<SearchItem> = catalog
+                .iter()
+                .filter(|item| matches!(item.kind, EntryKind::Script { .. }))
+                .cloned()
+                .collect();
+            if trimmed.is_empty() {
+                filtered
+            } else {
+                rank_items(trimmed, &filtered, limit, usage)
+            }
+        }
+    }
 }
 
 /// Filters items belonging to a given submenu category (`Apps`, `Scripts`, `Install`, `System`).
@@ -408,5 +498,73 @@ mod tests {
         let by_config = rank_items("config", &items, 8, &UsageStore::default());
         assert_eq!(by_config.len(), 1);
         assert_eq!(by_config[0].kind, EntryKind::Settings);
+    }
+
+    #[test]
+    fn filter_mode_browses_and_filters_by_kind() {
+        let items = vec![
+            SearchItem {
+                title: "Apps".to_string(),
+                subtitle: "Installed applications".to_string(),
+                keywords: vec![],
+                kind: EntryKind::Submenu {
+                    category: "Apps".to_string(),
+                },
+            },
+            app("Ghostty"),
+            SearchItem {
+                title: "Clean Cache".to_string(),
+                subtitle: "Clear pacman cache".to_string(),
+                keywords: vec![],
+                kind: EntryKind::Script {
+                    path: "/tmp/clean.sh".to_string(),
+                    category: "System".to_string(),
+                    terminal: false,
+                    output: false,
+                },
+            },
+        ];
+        let usage = UsageStore::default();
+
+        let all_empty = browse_entries(FilterMode::All, "", &items, 8, &usage);
+        assert_eq!(all_empty.len(), 1);
+        assert!(matches!(all_empty[0].kind, EntryKind::Submenu { .. }));
+
+        let apps_empty = browse_entries(FilterMode::Applications, "", &items, 8, &usage);
+        assert_eq!(apps_empty.len(), 1);
+        assert_eq!(apps_empty[0].title, "Ghostty");
+
+        let scripts_empty = browse_entries(FilterMode::Scripts, "", &items, 8, &usage);
+        assert_eq!(scripts_empty.len(), 1);
+        assert_eq!(scripts_empty[0].title, "Clean Cache");
+
+        let apps_calc = browse_entries(FilterMode::Applications, "18*24", &items, 8, &usage);
+        assert_eq!(apps_calc.len(), 1);
+        assert!(matches!(apps_calc[0].kind, EntryKind::Calc { .. }));
+    }
+
+    #[test]
+    fn group_sections_preserves_first_seen_section_order() {
+        let items = vec![
+            app("Ghostty"),
+            SearchItem {
+                title: "Clean Cache".to_string(),
+                subtitle: "Clear pacman cache".to_string(),
+                keywords: vec![],
+                kind: EntryKind::Script {
+                    path: "/tmp/clean.sh".to_string(),
+                    category: "System".to_string(),
+                    terminal: false,
+                    output: false,
+                },
+            },
+            app("Files"),
+        ];
+        let groups = group_sections(&items);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].0, "Applications");
+        assert_eq!(groups[0].1, vec![0, 2]);
+        assert_eq!(groups[1].0, "Scripts");
+        assert_eq!(groups[1].1, vec![1]);
     }
 }

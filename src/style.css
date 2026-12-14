@@ -3,22 +3,33 @@ window {
 }
 
 .launcher-box {
+  background-color: {{surface}};
+  border: 1px solid {{border}};
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.search-bar {
   background-color: {{background}};
-  border: 2px solid {{accent}};
-  border-radius: {{radius}}px;
-  padding: 12px 18px;
+  border: 1px solid {{accent}};
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 0 8px;
+}
+
+.search-icon {
+  color: {{muted}};
 }
 
 .submenu-badge {
   color: {{accent}};
-  background-color: {{selected}};
-  border: 1px solid {{border}};
+  background-color: alpha({{accent}}, 0.15);
   border-radius: {{radius_small}}px;
   padding: 2px 8px;
   font-family: "{{font_sans}}", sans-serif;
   font-size: 12px;
   font-weight: 600;
-  margin-right: 8px;
+  margin-right: 4px;
 }
 
 entry.search-input {
@@ -31,8 +42,8 @@ entry.search-input {
   border: none;
   outline: none;
   box-shadow: none;
-  min-height: 40px;
-  padding: 0 10px;
+  min-height: 46px;
+  padding: 0 4px;
 }
 
 entry.search-input text {
@@ -44,13 +55,76 @@ entry.search-input placeholder {
   opacity: 1;
 }
 
+.esc-badge {
+  background-color: {{selected}};
+  color: {{muted}};
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-family: "{{font_sans}}", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.filter-chip {
+  background: none;
+  background-color: {{surface}};
+  color: {{foreground}};
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 999px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-family: "{{font_sans}}", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.filter-chip.active {
+  background-color: alpha({{accent}}, 0.15);
+  color: {{accent}};
+}
+
+button.filter-chip.disabled {
+  background-color: {{surface}};
+  color: {{muted}};
+}
+
+button.grid-chip {
+  background: none;
+  background-color: {{selected}};
+  color: {{muted}};
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 999px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+button.grid-chip.active {
+  background-color: alpha({{accent}}, 0.15);
+  color: {{accent}};
+}
+
+.section-divider {
+  background-color: {{border}};
+  min-height: 1px;
+}
+
+.section-header {
+  color: {{muted}};
+  font-family: "{{font_sans}}", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 0;
+}
+
 .results-scroll {
   background: transparent;
-  /* GTK leaves 8px under the list; the Paper design closes the box after 12px of padding. */
   margin-bottom: -8px;
   margin-top: 0;
-  border-top: 1px solid {{border}};
-  padding-top: 8px;
 }
 
 list.results-list {
@@ -59,9 +133,9 @@ list.results-list {
 
 list.results-list row.result-row {
   background: transparent;
-  border-radius: {{radius}}px;
-  min-height: 40px;
-  padding: 0 10px;
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 6px 12px;
 }
 
 list.results-list row.result-row + row.result-row {
@@ -72,15 +146,27 @@ list.results-list row.result-row:selected {
   background-color: {{selected}};
 }
 
+list.results-list row.result-row:selected .row-title {
+  color: {{accent}};
+}
+
+list.results-list row.section-header-row {
+  background: transparent;
+  padding: 2px 0;
+  min-height: 20px;
+}
+
+list.results-list row.section-divider-row {
+  background: transparent;
+  padding: 4px 0;
+  min-height: 9px;
+}
+
 .row-title {
   color: {{foreground}};
   font-family: "{{font_sans}}", sans-serif;
   font-size: 14px;
-  font-weight: 600;
-}
-
-list.results-list row.result-row:selected .row-title {
-  color: {{accent}};
+  font-weight: 500;
 }
 
 .row-subtitle {
@@ -89,15 +175,41 @@ list.results-list row.result-row:selected .row-title {
   font-size: 12px;
 }
 
-list.results-list row.result-row.calc-row .row-title,
-list.results-list row.result-row.calc-row .row-subtitle {
-  font-family: "{{font_mono}}", monospace;
-}
-
 .row-category {
   color: {{muted}};
   font-family: "{{font_sans}}", sans-serif;
   font-size: 12px;
+}
+
+list.results-list row.result-row:selected .row-category {
+  color: {{foreground}};
+}
+
+.calc-result {
+  color: {{foreground}};
+  font-family: "{{font_mono}}", monospace;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+flowbox.grid-list {
+  background: transparent;
+}
+
+flowbox.grid-list flowboxchild.grid-item {
+  background-color: {{background}};
+  border: 1px solid {{border}};
+  border-radius: 12px;
+  padding: 12px 8px;
+}
+
+flowbox.grid-list flowboxchild.grid-item:selected {
+  background-color: {{selected}};
+  border-color: {{accent}};
+}
+
+flowbox.grid-list .emoji-glyph {
+  font-size: 32px;
 }
 
 .app-icon {
@@ -115,19 +227,36 @@ list.results-list row.result-row.calc-row .row-subtitle {
   font-size: 20px;
 }
 
-.results-scroll.no-divider {
-  border-top: none;
-  padding-top: 0;
+.empty-state {
+  padding: 32px 0;
+}
+
+.empty-title {
+  color: {{foreground}};
+  font-family: "{{font_sans}}", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.empty-subtitle {
+  color: {{muted}};
+  font-family: "{{font_sans}}", sans-serif;
+  font-size: 12px;
+}
+
+.launcher-footer {
+  color: {{muted}};
+  font-family: "{{font_sans}}", sans-serif;
+  font-size: 12px;
 }
 
 .inline-output-section {
-  border-top: 1px solid {{border}};
-  padding-top: 8px;
-  margin-bottom: 8px;
+  padding-top: 4px;
+  margin-bottom: 4px;
 }
 
 .inline-output-scroll {
-  background-color: {{surface}};
+  background-color: {{background}};
   border: 1px solid {{border}};
   border-radius: {{radius}}px;
 }

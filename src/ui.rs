@@ -11,9 +11,9 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
-    Application, ApplicationWindow, Box as GtkBox, CenterBox, CssProvider, Entry,
-    EventControllerKey, Label, ListBox, ListBoxRow, Orientation, PolicyType, ScrolledWindow,
-    SelectionMode,
+    Application, ApplicationWindow, Box as GtkBox, Button, CenterBox, CssProvider, Entry,
+    EventControllerKey, FlowBox, Label, ListBox, ListBoxRow, Orientation, PolicyType,
+    ScrolledWindow, SelectionMode,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
@@ -22,9 +22,11 @@ use crate::config;
 use crate::desktop::{load_desktop_apps, DesktopApp};
 use crate::dmenu::DmenuEntry;
 use crate::exec::{execute_item, run_inline_script, Execution};
-use crate::icons::{app_icon, glyph_by_name, glyph_for, glyph_image, Glyph};
+use crate::icons::{app_icon, glyph_by_name, glyph_for, glyph_image, glyph_image_sized, Glyph};
 use crate::scripts::load_scripts;
-use crate::search::{rank_items, submenu_entries, top_level_entries, EntryKind, SearchItem};
+use crate::search::{
+    browse_entries, group_sections, submenu_entries, EntryKind, FilterMode, SearchItem,
+};
 use crate::usage::{state_file, usage_key, UsageStore};
 
 use crate::visibility::Visibility;
@@ -661,7 +663,10 @@ fn build_window(
             .unwrap_or_default(),
     ));
     let active_submenu: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let filter_mode: Rc<Cell<FilterMode>> = Rc::new(Cell::new(FilterMode::All));
+    let view_mode: Rc<Cell<ViewMode>> = Rc::new(Cell::new(ViewMode::List));
     let current_results: Rc<RefCell<Vec<SearchItem>>> = Rc::new(RefCell::new(Vec::new()));
+    let row_meta: Rc<RefCell<Vec<RowMeta>>> = Rc::new(RefCell::new(Vec::new()));
     let inline_script: Rc<RefCell<Option<InlineScript>>> = Rc::new(RefCell::new(None));
     let inline_generation: Rc<Cell<u64>> = Rc::new(Cell::new(0));
 
@@ -671,24 +676,79 @@ fn build_window(
         config::get().window.top_margin as i32,
     );
 
-    let container = GtkBox::new(Orientation::Vertical, 0);
+    let container = GtkBox::new(Orientation::Vertical, 12);
     container.add_css_class("launcher-box");
 
-    let input_row = GtkBox::new(Orientation::Horizontal, 4);
+    let search_bar = GtkBox::new(Orientation::Horizontal, 8);
+    search_bar.add_css_class("search-bar");
+
+    let search_icon_slot = CenterBox::new();
+    search_icon_slot.set_size_request(24, 24);
+    search_icon_slot.set_valign(gtk4::Align::Center);
+    let search_icon = glyph_image(Glyph::Search, &config::get().theme.colors.muted);
+    search_icon.add_css_class("search-icon");
+    search_icon_slot.set_center_widget(Some(&search_icon));
+
     let submenu_badge = Label::new(None);
     submenu_badge.add_css_class("submenu-badge");
+    submenu_badge.set_valign(gtk4::Align::Center);
     submenu_badge.set_visible(false);
 
     let entry = Entry::builder()
-        .placeholder_text("Search apps, scripts or type a calculation")
+        .placeholder_text("Search applications or calculate…")
         .hexpand(true)
         .build();
     entry.add_css_class("search-input");
     *entry_slot.borrow_mut() = Some(entry.clone());
 
-    input_row.append(&submenu_badge);
-    input_row.append(&entry);
-    container.append(&input_row);
+    let esc_badge = Label::new(Some("Esc"));
+    esc_badge.add_css_class("esc-badge");
+    esc_badge.set_valign(gtk4::Align::Center);
+
+    search_bar.append(&search_icon_slot);
+    search_bar.append(&submenu_badge);
+    search_bar.append(&entry);
+    search_bar.append(&esc_badge);
+    container.append(&search_bar);
+
+    let chips_bar = GtkBox::new(Orientation::Horizontal, 0);
+    let chips_left = GtkBox::new(Orientation::Horizontal, 4);
+    chips_left.set_hexpand(true);
+
+    let all_chip = Button::with_label("All");
+    all_chip.add_css_class("filter-chip");
+    all_chip.set_focusable(false);
+
+    let apps_chip = Button::with_label("Applications");
+    apps_chip.add_css_class("filter-chip");
+    apps_chip.set_focusable(false);
+
+    let scripts_chip = Button::with_label("Scripts");
+    scripts_chip.add_css_class("filter-chip");
+    scripts_chip.set_focusable(false);
+
+    chips_left.append(&all_chip);
+    chips_left.append(&apps_chip);
+    chips_left.append(&scripts_chip);
+
+    let grid_chip = Button::new();
+    grid_chip.add_css_class("grid-chip");
+    grid_chip.set_focusable(false);
+    let grid_icon_box = CenterBox::new();
+    grid_icon_box.set_size_request(28, 28);
+    grid_icon_box.set_center_widget(Some(&glyph_image(
+        Glyph::LayoutGrid,
+        &config::get().theme.colors.muted,
+    )));
+    grid_chip.set_child(Some(&grid_icon_box));
+
+    chips_bar.append(&chips_left);
+    chips_bar.append(&grid_chip);
+    container.append(&chips_bar);
+
+    let top_divider = GtkBox::new(Orientation::Horizontal, 0);
+    top_divider.add_css_class("section-divider");
+    container.append(&top_divider);
 
     // Full output of an inline script, shown as one wrapped block above the copy row.
     let inline_output_label = Label::new(None);
@@ -726,7 +786,95 @@ fn build_window(
     scrolled.set_visible(false);
     container.append(&scrolled);
 
+    let flow_box = FlowBox::builder()
+        .selection_mode(SelectionMode::Single)
+        .homogeneous(true)
+        .min_children_per_line(3)
+        .max_children_per_line(3)
+        .row_spacing(8)
+        .column_spacing(8)
+        .activate_on_single_click(false)
+        .build();
+    flow_box.add_css_class("grid-list");
+
+    let grid_scrolled = ScrolledWindow::builder()
+        .hscrollbar_policy(PolicyType::Never)
+        .vscrollbar_policy(PolicyType::Automatic)
+        .max_content_height(360)
+        .propagate_natural_height(true)
+        .child(&flow_box)
+        .build();
+    grid_scrolled.add_css_class("results-scroll");
+    grid_scrolled.set_visible(false);
+    container.append(&grid_scrolled);
+
+    let empty_state = GtkBox::new(Orientation::Vertical, 8);
+    empty_state.add_css_class("empty-state");
+    empty_state.set_halign(gtk4::Align::Center);
+    let empty_icon = glyph_image(Glyph::Search, &config::get().theme.colors.muted);
+    empty_icon.set_halign(gtk4::Align::Center);
+    let empty_title = Label::new(Some("No results"));
+    empty_title.add_css_class("empty-title");
+    let empty_subtitle = Label::new(Some("Try another app, script, or expression."));
+    empty_subtitle.add_css_class("empty-subtitle");
+    empty_state.append(&empty_icon);
+    empty_state.append(&empty_title);
+    empty_state.append(&empty_subtitle);
+    empty_state.set_visible(false);
+    container.append(&empty_state);
+
+    let bottom_divider = GtkBox::new(Orientation::Horizontal, 0);
+    bottom_divider.add_css_class("section-divider");
+    container.append(&bottom_divider);
+
+    let footer_label = Label::new(Some("↑ ↓ Navigate Enter opens selection"));
+    footer_label.add_css_class("launcher-footer");
+    footer_label.set_xalign(0.0);
+    container.append(&footer_label);
+
     anim::install(&window, &container);
+
+    let sync_chips = {
+        let all_chip = all_chip.clone();
+        let apps_chip = apps_chip.clone();
+        let scripts_chip = scripts_chip.clone();
+        Rc::new(move |mode: FilterMode| {
+            all_chip.remove_css_class("active");
+            apps_chip.remove_css_class("active");
+            scripts_chip.remove_css_class("active");
+            match mode {
+                FilterMode::All => all_chip.add_css_class("active"),
+                FilterMode::Applications => apps_chip.add_css_class("active"),
+                FilterMode::Scripts => scripts_chip.add_css_class("active"),
+            }
+        })
+    };
+    sync_chips(filter_mode.get());
+
+    let sync_grid_button = {
+        let grid_chip = grid_chip.clone();
+        let grid_icon_box = grid_icon_box.clone();
+        Rc::new(move |mode: ViewMode| {
+            let colors = &config::get().theme.colors;
+            match mode {
+                ViewMode::List => {
+                    grid_chip.remove_css_class("active");
+                    grid_icon_box.set_center_widget(Some(&glyph_image(
+                        Glyph::LayoutGrid,
+                        colors.muted.as_str(),
+                    )));
+                }
+                ViewMode::Grid => {
+                    grid_chip.add_css_class("active");
+                    grid_icon_box.set_center_widget(Some(&glyph_image(
+                        Glyph::LayoutGrid,
+                        colors.accent.as_str(),
+                    )));
+                }
+            }
+        })
+    };
+    sync_grid_button(view_mode.get());
 
     // Hides the inline output block and restores the normal list divider.
     let clear_inline_output: Rc<dyn Fn()> = {
@@ -763,9 +911,16 @@ fn build_window(
         let catalog = Rc::clone(&catalog);
         let usage = Rc::clone(&usage);
         let active_submenu = Rc::clone(&active_submenu);
+        let filter_mode = Rc::clone(&filter_mode);
+        let view_mode = Rc::clone(&view_mode);
         let current_results = Rc::clone(&current_results);
+        let row_meta = Rc::clone(&row_meta);
         let list_box = list_box.clone();
         let scrolled = scrolled.clone();
+        let flow_box = flow_box.clone();
+        let grid_scrolled = grid_scrolled.clone();
+        let empty_state = empty_state.clone();
+        let footer_label = footer_label.clone();
         let submenu_badge = submenu_badge.clone();
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
@@ -773,20 +928,23 @@ fn build_window(
         let inline_output_section = inline_output_section.clone();
         let clear_inline_output = Rc::clone(&clear_inline_output);
 
-        Rc::new(move |query: &str, force_show: bool| {
+        Rc::new(move |query: &str, _force_show: bool| {
             if inline_script.borrow().is_none() {
                 clear_inline_output();
             }
             if let Some(inline) = inline_script.borrow().clone() {
                 submenu_badge.set_text(&inline.title);
                 submenu_badge.set_visible(true);
+                grid_scrolled.set_visible(false);
                 let generation = inline_generation.get().wrapping_add(1);
                 inline_generation.set(generation);
                 if query.trim().is_empty() {
                     clear_inline_output();
-                    populate_list(&list_box, &[]);
+                    populate_list_grouped(&list_box, &[], &row_meta);
                     current_results.borrow_mut().clear();
                     scrolled.set_visible(false);
+                    empty_state.set_visible(false);
+                    footer_label.set_text("Esc closes the launcher");
                     return;
                 }
                 let path = inline.path.clone();
@@ -795,7 +953,10 @@ fn build_window(
                 let inline_script = Rc::clone(&inline_script);
                 let list_box = list_box.clone();
                 let scrolled = scrolled.clone();
+                let empty_state = empty_state.clone();
+                let footer_label = footer_label.clone();
                 let current_results = Rc::clone(&current_results);
+                let row_meta = Rc::clone(&row_meta);
                 let inline_output_label = inline_output_label.clone();
                 let inline_output_section = inline_output_section.clone();
                 let clear_inline_output = Rc::clone(&clear_inline_output);
@@ -818,25 +979,30 @@ fn build_window(
                                 if let Some(item) = copy_result_item(&lines) {
                                     inline_output_label.set_text(&lines.join("\n"));
                                     inline_output_section.set_visible(true);
-                                    scrolled.add_css_class("no-divider");
                                     let items = vec![item];
-                                    populate_list(&list_box, &items);
+                                    populate_list_grouped(&list_box, &items, &row_meta);
                                     *current_results.borrow_mut() = items;
                                     scrolled.set_visible(true);
+                                    empty_state.set_visible(false);
+                                    footer_label.set_text("↑ ↓ Navigate Enter opens selection");
                                 } else {
                                     clear_inline_output();
-                                    populate_list(&list_box, &[]);
+                                    populate_list_grouped(&list_box, &[], &row_meta);
                                     current_results.borrow_mut().clear();
                                     scrolled.set_visible(false);
+                                    empty_state.set_visible(true);
+                                    footer_label.set_text("Esc closes the launcher");
                                 }
                                 glib::ControlFlow::Break
                             }
                             Ok(Err(error)) => {
                                 eprintln!("{error}");
                                 clear_inline_output();
-                                populate_list(&list_box, &[]);
+                                populate_list_grouped(&list_box, &[], &row_meta);
                                 current_results.borrow_mut().clear();
                                 scrolled.set_visible(false);
+                                empty_state.set_visible(true);
+                                footer_label.set_text("Esc closes the launcher");
                                 glib::ControlFlow::Break
                             }
                             Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
@@ -854,13 +1020,6 @@ fn build_window(
                 submenu_badge.set_visible(false);
             }
 
-            if query.trim().is_empty() && submenu.is_none() && !force_show {
-                scrolled.set_visible(false);
-                populate_list(&list_box, &[]);
-                current_results.borrow_mut().clear();
-                return;
-            }
-
             let catalog = catalog.borrow();
             let usage = usage.borrow();
             let ranked = match submenu {
@@ -871,17 +1030,41 @@ fn build_window(
                     config::get().window.max_results,
                     &usage,
                 ),
-                None if query.trim().is_empty() => top_level_entries(&catalog),
-                None => rank_items(query, &catalog, config::get().window.max_results, &usage),
+                None => browse_entries(
+                    filter_mode.get(),
+                    query,
+                    &catalog,
+                    config::get().window.max_results,
+                    &usage,
+                ),
             };
-            let was_visible = scrolled.is_visible();
-            populate_list(&list_box, &ranked);
-            *current_results.borrow_mut() = ranked;
-            let visible = !current_results.borrow().is_empty();
-            scrolled.set_visible(visible);
-            if visible && !was_visible {
-                anim::cascade_in(&list_box);
+            let has_results = !ranked.is_empty();
+            let is_grid = view_mode.get() == ViewMode::Grid;
+            let was_visible = scrolled.is_visible() || grid_scrolled.is_visible();
+
+            if is_grid {
+                populate_grid(&flow_box, &ranked);
+                scrolled.set_visible(false);
+                grid_scrolled.set_visible(has_results);
+            } else {
+                populate_list_grouped(&list_box, &ranked, &row_meta);
+                grid_scrolled.set_visible(false);
+                scrolled.set_visible(has_results);
+                if has_results && !was_visible {
+                    anim::cascade_in(&list_box);
+                }
             }
+            *current_results.borrow_mut() = ranked;
+            empty_state.set_visible(!has_results);
+            footer_label.set_text(if has_results {
+                if is_grid {
+                    "← ↑ ↓ → Navigate Enter opens selection"
+                } else {
+                    "↑ ↓ Navigate Enter opens selection"
+                }
+            } else {
+                "Esc closes the launcher"
+            });
         })
     };
 
@@ -889,6 +1072,68 @@ fn build_window(
         let refresh_list = Rc::clone(&refresh_list);
         entry.connect_changed(move |e| {
             refresh_list(&e.text(), false);
+        });
+    }
+
+    {
+        let filter_mode = Rc::clone(&filter_mode);
+        let sync_chips = Rc::clone(&sync_chips);
+        let refresh_list = Rc::clone(&refresh_list);
+        let entry = entry.clone();
+        let active_submenu = Rc::clone(&active_submenu);
+        let exit_modes = Rc::clone(&exit_modes);
+        let set_filter = move |target: FilterMode| {
+            if active_submenu.borrow().is_some() {
+                exit_modes();
+            }
+            let next = if target != FilterMode::All && filter_mode.get() == target {
+                FilterMode::All
+            } else {
+                target
+            };
+            filter_mode.set(next);
+            sync_chips(next);
+            refresh_list(&entry.text(), false);
+            entry.grab_focus();
+        };
+        let set_all = set_filter.clone();
+        all_chip.connect_clicked(move |_| set_all(FilterMode::All));
+        let set_apps = set_filter.clone();
+        apps_chip.connect_clicked(move |_| set_apps(FilterMode::Applications));
+        let set_scripts = set_filter.clone();
+        scripts_chip.connect_clicked(move |_| set_scripts(FilterMode::Scripts));
+    }
+
+    {
+        let view_mode = Rc::clone(&view_mode);
+        let sync_grid_button = Rc::clone(&sync_grid_button);
+        let refresh_list = Rc::clone(&refresh_list);
+        let entry = entry.clone();
+        grid_chip.connect_clicked(move |_| {
+            let next = view_mode.get().toggle();
+            view_mode.set(next);
+            sync_grid_button(next);
+            refresh_list(&entry.text(), false);
+            entry.grab_focus();
+        });
+    }
+
+    {
+        let row_meta = Rc::clone(&row_meta);
+        list_box.connect_selected_rows_changed(move |list| {
+            let selected_idx = list.selected_row().map(|r| r.index());
+            let colors = &config::get().theme.colors;
+            for (idx, meta) in row_meta.borrow().iter().enumerate() {
+                let is_selected = selected_idx == Some(idx as i32);
+                if let (Some(ref slot), Some(glyph)) = (&meta.icon_slot, meta.glyph) {
+                    let color = if is_selected {
+                        colors.accent.as_str()
+                    } else {
+                        colors.muted.as_str()
+                    };
+                    slot.set_center_widget(Some(&glyph_image(glyph, color)));
+                }
+            }
         });
     }
 
@@ -922,20 +1167,34 @@ fn build_window(
 
     let activate_selected = {
         let current_results = Rc::clone(&current_results);
+        let row_meta = Rc::clone(&row_meta);
         let active_submenu = Rc::clone(&active_submenu);
+        let view_mode = Rc::clone(&view_mode);
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
         let list_box = list_box.clone();
+        let flow_box = flow_box.clone();
         let entry = entry.clone();
         let window = window.downgrade();
         let refresh_list = Rc::clone(&refresh_list);
 
         Rc::new(move || {
-            let idx = list_box
-                .selected_row()
-                .map(|r| r.index() as usize)
-                .unwrap_or(0);
-            let item = current_results.borrow().get(idx).cloned();
+            let item_idx = if view_mode.get() == ViewMode::Grid && inline_script.borrow().is_none()
+            {
+                flow_box
+                    .selected_children()
+                    .into_iter()
+                    .next()
+                    .map(|c| c.index() as usize)
+            } else {
+                list_box.selected_row().and_then(|r| {
+                    row_meta
+                        .borrow()
+                        .get(r.index() as usize)
+                        .and_then(|m| m.item_index)
+                })
+            };
+            let item = item_idx.and_then(|idx| current_results.borrow().get(idx).cloned());
             let Some(item) = item else {
                 return;
             };
@@ -988,21 +1247,36 @@ fn build_window(
         });
     }
 
+    {
+        let activate_selected = Rc::downgrade(&activate_selected);
+        flow_box.connect_child_activated(move |_, _| {
+            if let Some(activate_selected) = activate_selected.upgrade() {
+                activate_selected();
+            }
+        });
+    }
+
     let key_controller = EventControllerKey::new();
     key_controller.set_propagation_phase(gtk4::PropagationPhase::Capture);
     {
         let window = window.downgrade();
         let list_box = list_box.clone();
+        let flow_box = flow_box.clone();
         let entry = entry.clone();
         let active_submenu = Rc::clone(&active_submenu);
+        let filter_mode = Rc::clone(&filter_mode);
+        let view_mode = Rc::clone(&view_mode);
+        let sync_chips = Rc::clone(&sync_chips);
         let inline_script = Rc::clone(&inline_script);
         let exit_modes = Rc::clone(&exit_modes);
         let scrolled = scrolled.clone();
+        let grid_scrolled = grid_scrolled.clone();
         let refresh_list = Rc::clone(&refresh_list);
         let activate_selected = Rc::clone(&activate_selected);
 
         key_controller.connect_key_pressed(move |_, key, _, mods| {
             let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
+            let is_grid = view_mode.get() == ViewMode::Grid && inline_script.borrow().is_none();
             match key {
                 gdk::Key::Escape => {
                     if active_submenu.borrow().is_some() || inline_script.borrow().is_some() {
@@ -1027,8 +1301,19 @@ fn build_window(
                     activate_selected();
                     glib::Propagation::Stop
                 }
-                gdk::Key::Down | gdk::Key::Tab => {
-                    if inline_script.borrow().is_some() {
+                gdk::Key::Tab => {
+                    if inline_script.borrow().is_none() && active_submenu.borrow().is_none() {
+                        let next = filter_mode.get().next();
+                        filter_mode.set(next);
+                        sync_chips(next);
+                        refresh_list(&entry.text(), false);
+                    }
+                    glib::Propagation::Stop
+                }
+                gdk::Key::Down => {
+                    if is_grid {
+                        move_grid_selection(&flow_box, &grid_scrolled, GRID_COLS);
+                    } else if inline_script.borrow().is_some() {
                         if scrolled.is_visible() {
                             move_selection(&list_box, 1);
                         }
@@ -1040,11 +1325,25 @@ fn build_window(
                     glib::Propagation::Stop
                 }
                 gdk::Key::Up => {
-                    move_selection(&list_box, -1);
+                    if is_grid {
+                        move_grid_selection(&flow_box, &grid_scrolled, -GRID_COLS);
+                    } else {
+                        move_selection(&list_box, -1);
+                    }
+                    glib::Propagation::Stop
+                }
+                gdk::Key::Left if is_grid && entry.text().is_empty() => {
+                    move_grid_selection(&flow_box, &grid_scrolled, -1);
+                    glib::Propagation::Stop
+                }
+                gdk::Key::Right if is_grid && entry.text().is_empty() => {
+                    move_grid_selection(&flow_box, &grid_scrolled, 1);
                     glib::Propagation::Stop
                 }
                 gdk::Key::j | gdk::Key::n if ctrl => {
-                    if inline_script.borrow().is_some() {
+                    if is_grid {
+                        move_grid_selection(&flow_box, &grid_scrolled, 1);
+                    } else if inline_script.borrow().is_some() {
                         if scrolled.is_visible() {
                             move_selection(&list_box, 1);
                         }
@@ -1056,7 +1355,11 @@ fn build_window(
                     glib::Propagation::Stop
                 }
                 gdk::Key::k | gdk::Key::p if ctrl => {
-                    move_selection(&list_box, -1);
+                    if is_grid {
+                        move_grid_selection(&flow_box, &grid_scrolled, -1);
+                    } else {
+                        move_selection(&list_box, -1);
+                    }
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -1089,34 +1392,46 @@ fn build_window(
     watch_config(&window, &catalog, &refresh_list, &entry, &scrolled);
 
     let reindex_pending = Rc::new(Cell::new(false));
-    window.connect_hide(move |window| {
-        exit_modes();
-        entry.set_text("");
-        refresh_list("", false);
-        if log {
-            eprintln!("hidden");
-        }
+    {
+        let filter_mode = Rc::clone(&filter_mode);
+        let sync_chips = Rc::clone(&sync_chips);
+        let refresh_list = Rc::clone(&refresh_list);
+        let entry = entry.clone();
+        let scrolled = scrolled.clone();
+        let catalog = Rc::clone(&catalog);
+        window.connect_hide(move |window| {
+            exit_modes();
+            filter_mode.set(FilterMode::All);
+            sync_chips(FilterMode::All);
+            entry.set_text("");
+            refresh_list("", false);
+            if log {
+                eprintln!("hidden");
+            }
 
-        if !reindex_pending.replace(true) {
-            let reindex_pending = Rc::clone(&reindex_pending);
-            let catalog = Rc::clone(&catalog);
-            let refresh_list = Rc::clone(&refresh_list);
-            let entry = entry.clone();
-            let scrolled = scrolled.clone();
-            let window = window.downgrade();
-            glib::idle_add_local_once(move || {
-                reindex_pending.set(false);
-                let items = build_catalog();
-                if log {
-                    eprintln!("reindexed {} entries", items.len());
-                }
-                *catalog.borrow_mut() = items;
-                if window.upgrade().is_some_and(|window| window.is_visible()) {
-                    refresh_list(&entry.text(), scrolled.is_visible());
-                }
-            });
-        }
-    });
+            if !reindex_pending.replace(true) {
+                let reindex_pending = Rc::clone(&reindex_pending);
+                let catalog = Rc::clone(&catalog);
+                let refresh_list = Rc::clone(&refresh_list);
+                let entry = entry.clone();
+                let scrolled = scrolled.clone();
+                let window = window.downgrade();
+                glib::idle_add_local_once(move || {
+                    reindex_pending.set(false);
+                    let items = build_catalog();
+                    if log {
+                        eprintln!("reindexed {} entries", items.len());
+                    }
+                    *catalog.borrow_mut() = items;
+                    if window.upgrade().is_some_and(|window| window.is_visible()) {
+                        refresh_list(&entry.text(), scrolled.is_visible());
+                    }
+                });
+            }
+        });
+    }
+
+    refresh_list(&entry.text(), false);
 
     if env::var("NOIR_LAUNCHER_FRAME_TIMING").as_deref() == Ok("1") {
         log_first_presentation(&window);
@@ -1160,104 +1475,286 @@ fn log_first_presentation(window: &ApplicationWindow) {
     });
 }
 
-fn populate_list(list_box: &ListBox, items: &[SearchItem]) {
-    while let Some(child) = list_box.first_child() {
-        list_box.remove(&child);
-    }
+const GRID_COLS: i32 = 3;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewMode {
+    List,
+    Grid,
+}
+
+impl ViewMode {
+    fn toggle(self) -> Self {
+        match self {
+            Self::List => Self::Grid,
+            Self::Grid => Self::List,
+        }
+    }
+}
+
+fn populate_grid(flow_box: &FlowBox, items: &[SearchItem]) {
+    while let Some(child) = flow_box.first_child() {
+        flow_box.remove(&child);
+    }
+    let colors = &config::get().theme.colors;
     for item in items {
-        let row_box = GtkBox::new(Orientation::Horizontal, 12);
+        let tile = GtkBox::new(Orientation::Vertical, 6);
+        tile.set_halign(gtk4::Align::Fill);
+        tile.set_valign(gtk4::Align::Center);
+
         let icon_slot = CenterBox::new();
-        icon_slot.set_size_request(32, 32);
-        icon_slot.set_valign(gtk4::Align::Center);
+        icon_slot.set_size_request(48, 48);
+        icon_slot.set_halign(gtk4::Align::Center);
         if let EntryKind::App { icon, .. } = &item.kind {
-            let image = app_icon(icon.as_deref(), &list_box.display());
+            let image = app_icon(icon.as_deref(), &flow_box.display());
             image.add_css_class("app-icon");
-            image.set_valign(gtk4::Align::Center);
+            image.set_pixel_size(40);
             icon_slot.set_center_widget(Some(&image));
         } else if let EntryKind::Emoji { glyph } = &item.kind {
             let label = Label::new(Some(glyph.as_str()));
             label.add_css_class("emoji-glyph");
             label.set_halign(gtk4::Align::Center);
-            label.set_valign(gtk4::Align::Center);
             icon_slot.set_center_widget(Some(&label));
         } else if let Some(glyph) = glyph_for(&item.kind) {
-            let colors = &config::get().theme.colors;
             let color = if matches!(item.kind, EntryKind::Calc { .. }) {
                 colors.accent.as_str()
             } else {
                 colors.muted.as_str()
             };
-            icon_slot.set_center_widget(Some(&build_glyph_tile(glyph, color)));
+            let image = glyph_image_sized(glyph, color, 40);
+            image.set_pixel_size(40);
+            icon_slot.set_center_widget(Some(&image));
         }
-        let text_line = GtkBox::new(Orientation::Horizontal, 8);
-        text_line.set_hexpand(true);
 
-        let title = Label::new(Some(&item.title));
-        title.set_xalign(0.0);
-        title.set_valign(gtk4::Align::Baseline);
+        let (title_text, subtitle_text) = match &item.kind {
+            EntryKind::Calc {
+                expression, result, ..
+            } => (result.as_str(), expression.as_str()),
+            _ => (item.title.as_str(), item.subtitle.as_str()),
+        };
+
+        let title = Label::new(Some(title_text));
+        title.set_halign(gtk4::Align::Center);
         title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         title.add_css_class("row-title");
-        text_line.append(&title);
+        tile.append(&icon_slot);
+        tile.append(&title);
 
-        if !item.subtitle.is_empty() {
-            let sub = Label::new(Some(&item.subtitle));
-            sub.set_xalign(0.0);
-            sub.set_valign(gtk4::Align::Baseline);
+        if !subtitle_text.is_empty() {
+            let sub = Label::new(Some(subtitle_text));
+            sub.set_halign(gtk4::Align::Center);
             sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             sub.add_css_class("row-subtitle");
-            text_line.append(&sub);
+            tile.append(&sub);
         }
 
-        let category_text = match &item.kind {
-            EntryKind::Calc { .. } => "Calculator",
-            EntryKind::Copy { .. } => "Copy",
-            EntryKind::Emoji { .. } => "Emoji",
-            EntryKind::App { .. } => "Application",
-            EntryKind::Script { category, .. } => ["Install", "System"]
-                .into_iter()
-                .find(|known| known.eq_ignore_ascii_case(category))
-                .unwrap_or("Script"),
-            EntryKind::Submenu { .. } => "Menu",
-            EntryKind::Settings => "Settings",
-        };
-        let category = Label::new(Some(category_text));
-        category.set_width_request(88);
-        category.set_xalign(1.0);
-        category.set_valign(gtk4::Align::Center);
-        category.add_css_class("row-category");
-
-        row_box.append(&icon_slot);
-        row_box.append(&text_line);
-        row_box.append(&category);
-
-        let row = ListBoxRow::new();
-        row.set_child(Some(&row_box));
-        row.add_css_class("result-row");
-        if matches!(item.kind, EntryKind::Calc { .. }) {
-            row.add_css_class("calc-row");
-        }
-        list_box.append(&row);
+        let child = gtk4::FlowBoxChild::new();
+        child.add_css_class("grid-item");
+        child.set_child(Some(&tile));
+        flow_box.insert(&child, -1);
     }
 
-    if let Some(first) = list_box.row_at_index(0) {
+    if let Some(first) = flow_box.child_at_index(0) {
+        flow_box.select_child(&first);
+    }
+}
+
+fn move_grid_selection(flow_box: &FlowBox, grid_scrolled: &ScrolledWindow, delta: i32) {
+    let current = flow_box
+        .selected_children()
+        .into_iter()
+        .next()
+        .map(|c| c.index())
+        .unwrap_or(0);
+    let next = (current + delta).max(0);
+    if let Some(child) = flow_box.child_at_index(next) {
+        flow_box.select_child(&child);
+        if let Some(bounds) = child.compute_bounds(flow_box) {
+            grid_scrolled.vadjustment().clamp_page(
+                f64::from(bounds.y()),
+                f64::from(bounds.y() + bounds.height()),
+            );
+        }
+    }
+}
+
+struct RowMeta {
+    item_index: Option<usize>,
+    icon_slot: Option<CenterBox>,
+    glyph: Option<Glyph>,
+}
+
+fn populate_list_grouped(
+    list_box: &ListBox,
+    items: &[SearchItem],
+    row_meta: &Rc<RefCell<Vec<RowMeta>>>,
+) {
+    while let Some(child) = list_box.first_child() {
+        list_box.remove(&child);
+    }
+    let mut meta_list = Vec::new();
+    let mut first_selectable: Option<ListBoxRow> = None;
+    let colors = &config::get().theme.colors;
+    let groups = group_sections(items);
+
+    for (group_idx, (section_name, indices)) in groups.into_iter().enumerate() {
+        if group_idx > 0 {
+            let divider_line = GtkBox::new(Orientation::Horizontal, 0);
+            divider_line.add_css_class("section-divider");
+            let divider_row = ListBoxRow::new();
+            divider_row.set_selectable(false);
+            divider_row.set_activatable(false);
+            divider_row.add_css_class("section-divider-row");
+            divider_row.set_child(Some(&divider_line));
+            list_box.append(&divider_row);
+            meta_list.push(RowMeta {
+                item_index: None,
+                icon_slot: None,
+                glyph: None,
+            });
+        }
+
+        let header = Label::new(Some(section_name));
+        header.set_xalign(0.0);
+        header.add_css_class("section-header");
+        let header_row = ListBoxRow::new();
+        header_row.set_selectable(false);
+        header_row.set_activatable(false);
+        header_row.add_css_class("section-header-row");
+        header_row.set_child(Some(&header));
+        list_box.append(&header_row);
+        meta_list.push(RowMeta {
+            item_index: None,
+            icon_slot: None,
+            glyph: None,
+        });
+
+        for idx in indices {
+            let item = &items[idx];
+            let row_box = GtkBox::new(Orientation::Horizontal, 8);
+            let icon_slot = CenterBox::new();
+            icon_slot.set_size_request(24, 24);
+            icon_slot.set_valign(gtk4::Align::Center);
+
+            let mut row_glyph = None;
+            if let EntryKind::App { icon, .. } = &item.kind {
+                let image = app_icon(icon.as_deref(), &list_box.display());
+                image.add_css_class("app-icon");
+                image.set_pixel_size(20);
+                image.set_valign(gtk4::Align::Center);
+                icon_slot.set_center_widget(Some(&image));
+            } else if let EntryKind::Emoji { glyph } = &item.kind {
+                let label = Label::new(Some(glyph.as_str()));
+                label.add_css_class("emoji-glyph");
+                label.set_halign(gtk4::Align::Center);
+                label.set_valign(gtk4::Align::Center);
+                icon_slot.set_center_widget(Some(&label));
+            } else if let Some(glyph) = glyph_for(&item.kind) {
+                row_glyph = Some(glyph);
+                icon_slot.set_center_widget(Some(&glyph_image(glyph, &colors.muted)));
+            }
+
+            let text_col = GtkBox::new(Orientation::Vertical, 2);
+            text_col.set_hexpand(true);
+            text_col.set_valign(gtk4::Align::Center);
+
+            let (title_text, subtitle_text) = match &item.kind {
+                EntryKind::Calc { expression, .. } => (expression.as_str(), "Calculator result"),
+                _ => (item.title.as_str(), item.subtitle.as_str()),
+            };
+
+            let title = Label::new(Some(title_text));
+            title.set_xalign(0.0);
+            title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            title.add_css_class("row-title");
+            text_col.append(&title);
+
+            if !subtitle_text.is_empty() {
+                let sub = Label::new(Some(subtitle_text));
+                sub.set_xalign(0.0);
+                sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                sub.add_css_class("row-subtitle");
+                text_col.append(&sub);
+            }
+
+            row_box.append(&icon_slot);
+            row_box.append(&text_col);
+
+            match &item.kind {
+                EntryKind::Calc { result, .. } => {
+                    let res = Label::new(Some(result));
+                    res.set_valign(gtk4::Align::Center);
+                    res.add_css_class("calc-result");
+                    row_box.append(&res);
+                }
+                _ => {
+                    let category_text = match &item.kind {
+                        EntryKind::Copy { .. } => "Copy",
+                        EntryKind::Emoji { .. } => "Emoji",
+                        EntryKind::App { .. } => "Application",
+                        EntryKind::Script { category, .. } => ["Install", "System"]
+                            .into_iter()
+                            .find(|known| known.eq_ignore_ascii_case(category))
+                            .unwrap_or("Script"),
+                        EntryKind::Submenu { .. } => "Menu",
+                        EntryKind::Settings => "Settings",
+                        EntryKind::Calc { .. } => "Calculator",
+                    };
+                    let category = Label::new(Some(category_text));
+                    category.set_xalign(1.0);
+                    category.set_valign(gtk4::Align::Center);
+                    category.add_css_class("row-category");
+                    row_box.append(&category);
+                }
+            }
+
+            let row = ListBoxRow::new();
+            row.set_child(Some(&row_box));
+            row.add_css_class("result-row");
+            if matches!(item.kind, EntryKind::Calc { .. }) {
+                row.add_css_class("calc-row");
+            }
+            if first_selectable.is_none() {
+                first_selectable = Some(row.clone());
+            }
+            list_box.append(&row);
+            meta_list.push(RowMeta {
+                item_index: Some(idx),
+                icon_slot: row_glyph.map(|_| icon_slot),
+                glyph: row_glyph,
+            });
+        }
+    }
+
+    *row_meta.borrow_mut() = meta_list;
+    if let Some(first) = first_selectable {
         list_box.select_row(Some(&first));
     }
 }
 
 fn move_selection(list_box: &ListBox, delta: i32) {
-    let current = list_box.selected_row().map(|r| r.index()).unwrap_or(0);
-    let next = (current + delta).max(0);
-    if let Some(row) = list_box.row_at_index(next) {
-        list_box.select_row(Some(&row));
-        if let (Some(adjustment), Some(bounds)) =
-            (list_box.adjustment(), row.compute_bounds(list_box))
-        {
-            adjustment.clamp_page(
-                f64::from(bounds.y()),
-                f64::from(bounds.y() + bounds.height()),
-            );
+    let step = delta.signum();
+    if step == 0 {
+        return;
+    }
+    let mut next = list_box.selected_row().map(|r| r.index()).unwrap_or(0) + delta;
+    while next >= 0 {
+        let Some(row) = list_box.row_at_index(next) else {
+            break;
+        };
+        if row.is_selectable() {
+            list_box.select_row(Some(&row));
+            if let (Some(adjustment), Some(bounds)) =
+                (list_box.adjustment(), row.compute_bounds(list_box))
+            {
+                adjustment.clamp_page(
+                    f64::from(bounds.y()),
+                    f64::from(bounds.y() + bounds.height()),
+                );
+            }
+            break;
         }
+        next += step;
     }
 }
 
@@ -1355,6 +1852,7 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
 mod tests {
     use super::*;
     use crate::desktop::parse_desktop_entry;
+    use crate::search::rank_items;
 
     fn command_line(program: &str, flags: &[&str], environ: &[&str]) -> CommandRequest {
         let mut arguments = vec![OsString::from(program)];

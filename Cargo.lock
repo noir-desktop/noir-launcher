@@ -495,8 +495,8 @@ dependencies = [
 
 [[package]]
 name = "noir-ui"
-version = "0.2.0"
-source = "git+https://github.com/noir-desktop/noir-ui?tag=v0.2.0#964dec9b993f4e71e1c212dcf73a30067932581c"
+version = "0.4.0"
+source = "git+https://github.com/noir-desktop/noir-ui?tag=v0.4.0#599b53769c15b7a2e8c249a7d3e39874526a21c4"
 
 [[package]]
 name = "pango"

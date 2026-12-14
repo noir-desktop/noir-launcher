@@ -466,21 +466,25 @@ fn load() -> Config {
 
 /// Renders the CSS template with validated theme values. Every value was
 /// checked at parse time (hex colors, safe font names, bounded radius),
-/// so substitution cannot inject CSS.
+/// so substitution cannot inject CSS. The launcher placeholder names stay
+/// valid by passing them as `extras` to the shared renderer.
 pub fn render_css(template: &str, theme: &Theme) -> String {
-    let radius_small = (theme.radius - 2).max(0);
-    template
-        .replace("{{background}}", &theme.colors.background)
-        .replace("{{accent}}", &theme.colors.accent)
-        .replace("{{surface}}", &theme.colors.surface)
-        .replace("{{selected}}", &theme.colors.selected)
-        .replace("{{border}}", &theme.colors.border)
-        .replace("{{foreground}}", &theme.colors.foreground)
-        .replace("{{muted}}", &theme.colors.muted)
-        .replace("{{font_sans}}", &theme.fonts.sans)
-        .replace("{{font_mono}}", &theme.fonts.mono)
-        .replace("{{radius}}", &theme.radius.to_string())
-        .replace("{{radius_small}}", &radius_small.to_string())
+    let radius = theme.radius.to_string();
+    let radius_small = (theme.radius - 2).max(0).to_string();
+    let extras = [
+        ("background", theme.colors.background.as_str()),
+        ("accent", theme.colors.accent.as_str()),
+        ("surface", theme.colors.surface.as_str()),
+        ("selected", theme.colors.selected.as_str()),
+        ("border", theme.colors.border.as_str()),
+        ("foreground", theme.colors.foreground.as_str()),
+        ("muted", theme.colors.muted.as_str()),
+        ("font_sans", theme.fonts.sans.as_str()),
+        ("font_mono", theme.fonts.mono.as_str()),
+        ("radius", radius.as_str()),
+        ("radius_small", radius_small.as_str()),
+    ];
+    noir_ui::css::render(template, noir_ui::css::Variant::Dark, &extras)
 }
 
 fn slot() -> &'static RwLock<&'static Config> {

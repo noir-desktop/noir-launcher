@@ -26,9 +26,7 @@ use crate::dmenu::DmenuEntry;
 use crate::exec::{execute_item, run_inline_script, Execution};
 use crate::icons::{app_icon, glyph_by_name, glyph_for, glyph_image, glyph_image_sized, Glyph};
 use crate::scripts::load_scripts;
-use crate::search::{
-    browse_entries, group_sections, submenu_entries, EntryKind, FilterMode, SearchItem,
-};
+use crate::search::{browse_entries, submenu_entries, EntryKind, FilterMode, SearchItem};
 use crate::usage::{state_file, usage_key, UsageStore};
 
 use crate::visibility::Visibility;
@@ -832,24 +830,23 @@ fn build_window(
     grid_scrolled.set_visible(false);
     results_panel.append(&grid_scrolled);
 
-    let empty_state = GtkBox::new(Orientation::Vertical, 8);
+    let empty_state = GtkBox::new(Orientation::Horizontal, 8);
     empty_state.add_css_class("empty-state");
     empty_state.set_halign(gtk4::Align::Center);
     let empty_icon = glyph_image(Glyph::Search, &config::get().theme.colors.muted);
-    empty_icon.set_halign(gtk4::Align::Center);
+    empty_icon.set_valign(gtk4::Align::Center);
     let empty_title = Label::new(Some("No results"));
     empty_title.add_css_class("empty-title");
-    let empty_subtitle = Label::new(Some("Try another app, script, or expression."));
-    empty_subtitle.add_css_class("empty-subtitle");
+    empty_title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    empty_title.set_max_width_chars(48);
     empty_state.append(&empty_icon);
     empty_state.append(&empty_title);
-    empty_state.append(&empty_subtitle);
     empty_state.set_visible(false);
     results_panel.append(&empty_state);
 
     let footer_row = GtkBox::new(Orientation::Horizontal, 8);
     footer_row.add_css_class("panel-footer");
-    let footer_label = Label::new(Some("enter open  tab filter  esc close"));
+    let footer_label = Label::new(Some(chrome::footer_hints(true, false)));
     footer_label.add_css_class("launcher-footer");
     footer_label.set_xalign(0.0);
     footer_label.set_hexpand(true);
@@ -944,6 +941,44 @@ fn build_window(
 
     *exit_modes_slot.borrow_mut() = Some(exit_modes.clone());
 
+    let show_panel_state = {
+        let results_panel = results_panel.clone();
+        let scrolled = scrolled.clone();
+        let grid_scrolled = grid_scrolled.clone();
+        let empty_state = empty_state.clone();
+        let empty_title = empty_title.clone();
+        let inline_output_section = inline_output_section.clone();
+        let footer_label = footer_label.clone();
+        let grid_chip = grid_chip.clone();
+        Rc::new(
+            move |panel_visible: bool,
+                  list_visible: bool,
+                  grid_visible: bool,
+                  empty_query: Option<&str>,
+                  inline_visible: bool,
+                  has_results: bool,
+                  is_grid: bool| {
+                results_panel.set_visible(panel_visible);
+                scrolled.set_visible(list_visible);
+                grid_scrolled.set_visible(grid_visible);
+                if let Some(q) = empty_query {
+                    let trimmed = q.trim();
+                    if trimmed.is_empty() {
+                        empty_title.set_text("No results");
+                    } else {
+                        empty_title.set_text(&format!("No results for {trimmed}"));
+                    }
+                    empty_state.set_visible(true);
+                } else {
+                    empty_state.set_visible(false);
+                }
+                inline_output_section.set_visible(inline_visible);
+                footer_label.set_text(chrome::footer_hints(has_results, is_grid));
+                grid_chip.set_visible(has_results);
+            },
+        )
+    };
+
     let refresh_list = {
         let catalog = Rc::clone(&catalog);
         let usage = Rc::clone(&usage);
@@ -956,14 +991,12 @@ fn build_window(
         let scrolled = scrolled.clone();
         let flow_box = flow_box.clone();
         let grid_scrolled = grid_scrolled.clone();
-        let empty_state = empty_state.clone();
-        let footer_label = footer_label.clone();
         let submenu_badge = submenu_badge.clone();
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
         let inline_output_label = inline_output_label.clone();
-        let inline_output_section = inline_output_section.clone();
         let clear_inline_output = Rc::clone(&clear_inline_output);
+        let show_panel_state = Rc::clone(&show_panel_state);
 
         Rc::new(move |query: &str, _force_show: bool| {
             if inline_script.borrow().is_none() {
@@ -972,16 +1005,13 @@ fn build_window(
             if let Some(inline) = inline_script.borrow().clone() {
                 submenu_badge.set_text(&inline.title);
                 submenu_badge.set_visible(true);
-                grid_scrolled.set_visible(false);
                 let generation = inline_generation.get().wrapping_add(1);
                 inline_generation.set(generation);
                 if query.trim().is_empty() {
                     clear_inline_output();
-                    populate_list_grouped(&list_box, &[], &row_meta);
+                    populate_list_grouped(&list_box, &[], &row_meta, false);
                     current_results.borrow_mut().clear();
-                    scrolled.set_visible(false);
-                    empty_state.set_visible(false);
-                    footer_label.set_text("Esc closes the launcher");
+                    show_panel_state(false, false, false, None, false, false, false);
                     return;
                 }
                 let path = inline.path.clone();
@@ -989,21 +1019,19 @@ fn build_window(
                 let generation_guard = Rc::clone(&inline_generation);
                 let inline_script = Rc::clone(&inline_script);
                 let list_box = list_box.clone();
-                let scrolled = scrolled.clone();
-                let empty_state = empty_state.clone();
-                let footer_label = footer_label.clone();
                 let current_results = Rc::clone(&current_results);
                 let row_meta = Rc::clone(&row_meta);
                 let inline_output_label = inline_output_label.clone();
-                let inline_output_section = inline_output_section.clone();
                 let clear_inline_output = Rc::clone(&clear_inline_output);
+                let show_panel_state = Rc::clone(&show_panel_state);
                 glib::timeout_add_local_once(Duration::from_millis(300), move || {
                     if generation_guard.get() != generation {
                         return;
                     }
                     let (tx, rx) = mpsc::channel();
+                    let thread_query = query.clone();
                     std::thread::spawn(move || {
-                        let _ = tx.send(run_inline_script(Path::new(&path), &query));
+                        let _ = tx.send(run_inline_script(Path::new(&path), &thread_query));
                     });
                     // Poll only while this run is in flight; stale runs stop on their own.
                     glib::timeout_add_local(Duration::from_millis(50), move || {
@@ -1015,31 +1043,40 @@ fn build_window(
                             Ok(Ok(lines)) => {
                                 if let Some(item) = copy_result_item(&lines) {
                                     inline_output_label.set_text(&lines.join("\n"));
-                                    inline_output_section.set_visible(true);
                                     let items = vec![item];
-                                    populate_list_grouped(&list_box, &items, &row_meta);
+                                    populate_list_grouped(&list_box, &items, &row_meta, false);
                                     *current_results.borrow_mut() = items;
-                                    scrolled.set_visible(true);
-                                    empty_state.set_visible(false);
-                                    footer_label.set_text("↑ ↓ Navigate Enter opens selection");
+                                    show_panel_state(true, true, false, None, true, true, false);
                                 } else {
                                     clear_inline_output();
-                                    populate_list_grouped(&list_box, &[], &row_meta);
+                                    populate_list_grouped(&list_box, &[], &row_meta, false);
                                     current_results.borrow_mut().clear();
-                                    scrolled.set_visible(false);
-                                    empty_state.set_visible(true);
-                                    footer_label.set_text("Esc closes the launcher");
+                                    show_panel_state(
+                                        true,
+                                        false,
+                                        false,
+                                        Some(&query),
+                                        false,
+                                        false,
+                                        false,
+                                    );
                                 }
                                 glib::ControlFlow::Break
                             }
                             Ok(Err(error)) => {
                                 eprintln!("{error}");
                                 clear_inline_output();
-                                populate_list_grouped(&list_box, &[], &row_meta);
+                                populate_list_grouped(&list_box, &[], &row_meta, false);
                                 current_results.borrow_mut().clear();
-                                scrolled.set_visible(false);
-                                empty_state.set_visible(true);
-                                footer_label.set_text("Esc closes the launcher");
+                                show_panel_state(
+                                    true,
+                                    false,
+                                    false,
+                                    Some(&query),
+                                    false,
+                                    false,
+                                    false,
+                                );
                                 glib::ControlFlow::Break
                             }
                             Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
@@ -1078,30 +1115,31 @@ fn build_window(
             let has_results = !ranked.is_empty();
             let is_grid = view_mode.get() == ViewMode::Grid;
             let was_visible = scrolled.is_visible() || grid_scrolled.is_visible();
+            let top_hit = chrome::top_hit_applies(
+                filter_mode.get(),
+                query,
+                submenu.is_some(),
+                inline_script.borrow().is_some(),
+            );
 
             if is_grid {
                 populate_grid(&flow_box, &ranked);
-                scrolled.set_visible(false);
-                grid_scrolled.set_visible(has_results);
             } else {
-                populate_list_grouped(&list_box, &ranked, &row_meta);
-                grid_scrolled.set_visible(false);
-                scrolled.set_visible(has_results);
+                populate_list_grouped(&list_box, &ranked, &row_meta, top_hit);
                 if has_results && !was_visible {
                     anim::cascade_in(&list_box);
                 }
             }
             *current_results.borrow_mut() = ranked;
-            empty_state.set_visible(!has_results);
-            footer_label.set_text(if has_results {
-                if is_grid {
-                    "← ↑ ↓ → Navigate Enter opens selection"
-                } else {
-                    "↑ ↓ Navigate Enter opens selection"
-                }
-            } else {
-                "Esc closes the launcher"
-            });
+            show_panel_state(
+                true,
+                !is_grid && has_results,
+                is_grid && has_results,
+                if has_results { None } else { Some(query) },
+                false,
+                has_results,
+                is_grid,
+            );
         })
     };
 
@@ -1162,9 +1200,12 @@ fn build_window(
             let colors = &config::get().theme.colors;
             for (idx, meta) in row_meta.borrow().iter().enumerate() {
                 let is_selected = selected_idx == Some(idx as i32);
+                if let Some(ref hint) = meta.enter_hint {
+                    hint.set_visible(is_selected);
+                }
                 if let (Some(ref slot), Some(glyph)) = (&meta.icon_slot, meta.glyph) {
                     let color = if is_selected {
-                        colors.accent.as_str()
+                        colors.background.as_str()
                     } else {
                         colors.muted.as_str()
                     };
@@ -1627,12 +1668,14 @@ struct RowMeta {
     item_index: Option<usize>,
     icon_slot: Option<CenterBox>,
     glyph: Option<Glyph>,
+    enter_hint: Option<Label>,
 }
 
 fn populate_list_grouped(
     list_box: &ListBox,
     items: &[SearchItem],
     row_meta: &Rc<RefCell<Vec<RowMeta>>>,
+    top_hit: bool,
 ) {
     while let Some(child) = list_box.first_child() {
         list_box.remove(&child);
@@ -1640,41 +1683,28 @@ fn populate_list_grouped(
     let mut meta_list = Vec::new();
     let mut first_selectable: Option<ListBoxRow> = None;
     let colors = &config::get().theme.colors;
-    let groups = group_sections(items);
+    let sections = chrome::panel_sections(items, top_hit);
 
-    for (group_idx, (section_name, indices)) in groups.into_iter().enumerate() {
-        if group_idx > 0 {
-            let divider_line = GtkBox::new(Orientation::Horizontal, 0);
-            divider_line.add_css_class("section-divider");
-            let divider_row = ListBoxRow::new();
-            divider_row.set_selectable(false);
-            divider_row.set_activatable(false);
-            divider_row.add_css_class("section-divider-row");
-            divider_row.set_child(Some(&divider_line));
-            list_box.append(&divider_row);
+    for section in sections {
+        if let Some(section_name) = section.label {
+            let header = Label::new(Some(section_name));
+            header.set_xalign(0.0);
+            header.add_css_class("section-header");
+            let header_row = ListBoxRow::new();
+            header_row.set_selectable(false);
+            header_row.set_activatable(false);
+            header_row.add_css_class("section-header-row");
+            header_row.set_child(Some(&header));
+            list_box.append(&header_row);
             meta_list.push(RowMeta {
                 item_index: None,
                 icon_slot: None,
                 glyph: None,
+                enter_hint: None,
             });
         }
 
-        let header = Label::new(Some(section_name));
-        header.set_xalign(0.0);
-        header.add_css_class("section-header");
-        let header_row = ListBoxRow::new();
-        header_row.set_selectable(false);
-        header_row.set_activatable(false);
-        header_row.add_css_class("section-header-row");
-        header_row.set_child(Some(&header));
-        list_box.append(&header_row);
-        meta_list.push(RowMeta {
-            item_index: None,
-            icon_slot: None,
-            glyph: None,
-        });
-
-        for idx in indices {
+        for idx in section.indices {
             let item = &items[idx];
             let row_box = GtkBox::new(Orientation::Horizontal, 8);
             let icon_slot = CenterBox::new();
@@ -1699,65 +1729,58 @@ fn populate_list_grouped(
                 icon_slot.set_center_widget(Some(&glyph_image(glyph, &colors.muted)));
             }
 
-            let text_col = GtkBox::new(Orientation::Vertical, 2);
-            text_col.set_hexpand(true);
-            text_col.set_valign(gtk4::Align::Center);
-
-            let (title_text, subtitle_text) = match &item.kind {
-                EntryKind::Calc { expression, .. } => (expression.as_str(), "Calculator result"),
-                _ => (item.title.as_str(), item.subtitle.as_str()),
+            let (title_text, subtitle_text, trailing_text): (&str, &str, &str) = match &item.kind {
+                EntryKind::Calc { expression, result } => {
+                    (result.as_str(), "Calculator result", expression.as_str())
+                }
+                EntryKind::Copy { .. } | EntryKind::Settings => {
+                    (item.title.as_str(), item.subtitle.as_str(), "Action")
+                }
+                EntryKind::Emoji { .. } => (item.title.as_str(), item.subtitle.as_str(), "Emoji"),
+                EntryKind::App { .. } => {
+                    (item.title.as_str(), item.subtitle.as_str(), "Application")
+                }
+                EntryKind::Script { category, .. } => {
+                    let cat_label = ["Install", "System"]
+                        .into_iter()
+                        .find(|known| known.eq_ignore_ascii_case(category))
+                        .unwrap_or("Script");
+                    (item.title.as_str(), item.subtitle.as_str(), cat_label)
+                }
+                EntryKind::Submenu { .. } => (item.title.as_str(), item.subtitle.as_str(), "Menu"),
             };
 
             let title = Label::new(Some(title_text));
             title.set_xalign(0.0);
+            title.set_hexpand(true);
+            title.set_valign(gtk4::Align::Center);
             title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             title.add_css_class("row-title");
-            text_col.append(&title);
 
-            if !subtitle_text.is_empty() {
-                let sub = Label::new(Some(subtitle_text));
-                sub.set_xalign(0.0);
-                sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-                sub.add_css_class("row-subtitle");
-                text_col.append(&sub);
-            }
+            let trailing = Label::new(Some(trailing_text));
+            trailing.set_xalign(1.0);
+            trailing.set_valign(gtk4::Align::Center);
+            trailing.add_css_class("row-category");
+
+            let enter_hint = Label::new(Some("enter"));
+            enter_hint.set_xalign(1.0);
+            enter_hint.set_valign(gtk4::Align::Center);
+            enter_hint.add_css_class("enter-hint");
+            enter_hint.set_visible(false);
 
             row_box.append(&icon_slot);
-            row_box.append(&text_col);
-
-            match &item.kind {
-                EntryKind::Calc { result, .. } => {
-                    let res = Label::new(Some(result));
-                    res.set_valign(gtk4::Align::Center);
-                    res.add_css_class("calc-result");
-                    row_box.append(&res);
-                }
-                _ => {
-                    let category_text = match &item.kind {
-                        EntryKind::Copy { .. } => "Copy",
-                        EntryKind::Emoji { .. } => "Emoji",
-                        EntryKind::App { .. } => "Application",
-                        EntryKind::Script { category, .. } => ["Install", "System"]
-                            .into_iter()
-                            .find(|known| known.eq_ignore_ascii_case(category))
-                            .unwrap_or("Script"),
-                        EntryKind::Submenu { .. } => "Menu",
-                        EntryKind::Settings => "Settings",
-                        EntryKind::Calc { .. } => "Calculator",
-                    };
-                    let category = Label::new(Some(category_text));
-                    category.set_xalign(1.0);
-                    category.set_valign(gtk4::Align::Center);
-                    category.add_css_class("row-category");
-                    row_box.append(&category);
-                }
-            }
+            row_box.append(&title);
+            row_box.append(&trailing);
+            row_box.append(&enter_hint);
 
             let row = ListBoxRow::new();
             row.set_child(Some(&row_box));
             row.add_css_class("result-row");
             if matches!(item.kind, EntryKind::Calc { .. }) {
                 row.add_css_class("calc-row");
+            }
+            if !subtitle_text.is_empty() {
+                row.set_tooltip_text(Some(subtitle_text));
             }
             if first_selectable.is_none() {
                 first_selectable = Some(row.clone());
@@ -1767,6 +1790,7 @@ fn populate_list_grouped(
                 item_index: Some(idx),
                 icon_slot: row_glyph.map(|_| icon_slot),
                 glyph: row_glyph,
+                enter_hint: Some(enter_hint),
             });
         }
     }

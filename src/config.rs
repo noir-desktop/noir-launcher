@@ -866,11 +866,11 @@ button.grid-chip.active {
 }
 
 .section-header {
-  color: #A1A1AA;
+  color: #6B6B74;
   font-family: "Inter", sans-serif;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 2px 0;
+  padding: 8px 12px 4px;
 }
 
 .results-scroll {
@@ -895,11 +895,11 @@ list.results-list row.result-row + row.result-row {
 }
 
 list.results-list row.result-row:selected {
-  background-color: #18181B;
+  background-color: #F5A623;
 }
 
 list.results-list row.result-row:selected .row-title {
-  color: #F5A623;
+  color: #0B0B0C;
 }
 
 list.results-list row.section-header-row {
@@ -934,7 +934,17 @@ list.results-list row.section-divider-row {
 }
 
 list.results-list row.result-row:selected .row-category {
-  color: #F4F4F5;
+  color: #0B0B0C;
+}
+
+list.results-list row.result-row:selected .enter-hint {
+  color: #0B0B0C;
+}
+
+.enter-hint {
+  color: #0B0B0C;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
 }
 
 .calc-result {
@@ -996,10 +1006,14 @@ flowbox.grid-list .emoji-glyph {
   font-size: 12px;
 }
 
+.panel-footer {
+  padding: 8px 16px 0;
+}
+
 .launcher-footer {
-  color: #A1A1AA;
-  font-family: "Inter", sans-serif;
-  font-size: 12px;
+  color: #6B6B74;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
 }
 
 .inline-output-section {
@@ -1045,6 +1059,9 @@ flowbox.grid-list .emoji-glyph {
                 "button.chrome-button.active",
                 "button.chrome-button:disabled",
                 ".results-panel",
+                "row.result-row:selected",
+                ".panel-footer",
+                ".enter-hint",
             ] {
                 assert!(rendered.contains(sel), "missing selector {sel}");
             }

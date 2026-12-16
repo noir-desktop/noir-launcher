@@ -15,6 +15,8 @@ If you open apps, do quick math and run shell scripts throughout the day, Vicina
 - Open any installed app by typing part of its name, generic name or keywords.
 - Type `2+2*10` and see `22`; press Enter to copy the result.
 - Run your own scripts, listed by the title you give them in a header comment.
+- Floating 54 px pill search field with four 54 px round filter buttons beside it: **Applications** and **Scripts** filter by mode (the other two, **Files** and **Clipboard**, stay dimmed as unavailable in normal mode).
+- Grouped results panel (`26 px` radius) with a `TOP HIT` section, an accent-filled top row, one-line rows with trailing kind/enter hints, and a footer (`enter open  tab filter  esc close`).
 - Stay resident, so the shortcut only shows or hides the window.
 - Close with Esc, or by clicking another window.
 
@@ -126,14 +128,15 @@ Precedence is environment variable, then config, then default: `NOIR_LAUNCHER_SC
 
 | Key | Default | Range or rule |
 |---|---|---|
-| `window.width` | `640` | `320` to `1600` |
+| `window.width` | `640` | `320` to `1600`; width of the pill and results panel (the normal window adds `256` px for the four round buttons) |
 | `window.top_margin` | `280` | `0` to `2000` |
+| `window.offset_x` | `0` | `-1000` to `1000`; horizontal shift in pixels from center (`0` keeps compositor centering) |
 | `window.max_results` | `8` | `1` to `20`; caps ranking only, the list still scrolls |
 | `terminal` | `"ghostty"` | One word of letters, digits, `.`, `_`, `/` or `-` |
 | `script_dirs` | The four default directories | Non-empty array of absolute or `~/` paths; `~` expands to `$HOME` |
-| `theme.colors.*` | Terminal Noir Noir values above | `#RRGGBB` or `#RRGGBBAA` |
+| `theme.colors.*` | Terminal Noir values above | `#RRGGBB` or `#RRGGBBAA` |
 | `theme.fonts.sans`, `theme.fonts.mono` | `"Inter"`, `"JetBrains Mono"` | Letters, digits, spaces, `-` and `_`, up to 64 chars; the CSS keeps `sans-serif` and `monospace` fallbacks |
-| `theme.radius` | `8` | `0` to `24`; the box, result rows and output block use it, the badge and glyph tile use it minus 2 (floor 0) |
+| `theme.radius` | `8` | `0` to `24`; used by the inline output block, and minus 2 (floor 0) by the badge and glyph tile; the pill, panel and rows read `noir-ui` shape tokens |
 
 A full example lives in [`examples/config.json`](examples/config.json).
 
@@ -147,7 +150,7 @@ cargo test
 
 `sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`.
 
-The default colors, motion numbers and Lucide icons come from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) crate (tag `v0.2.0`, pinned in `Cargo.lock`). To develop against a sibling checkout, add an untracked `.cargo/config.toml`:
+The default colors, motion numbers, shape tokens and Lucide icons come from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) crate (tag `v0.8.0`, pinned in `Cargo.lock`). To develop against a sibling checkout, add an untracked `.cargo/config.toml`:
 
 ```toml
 [patch."https://github.com/noir-desktop/noir-ui"]

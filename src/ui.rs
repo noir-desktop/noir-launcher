@@ -6,18 +6,20 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use gtk4::accessible::{Property, State};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
-    Application, ApplicationWindow, Box as GtkBox, Button, CenterBox, CssProvider, Entry,
-    EventControllerKey, FlowBox, Label, ListBox, ListBoxRow, Orientation, PolicyType,
-    ScrolledWindow, SelectionMode,
+    AccessibleTristate, Application, ApplicationWindow, Box as GtkBox, Button, CenterBox,
+    CssProvider, Entry, EventControllerKey, FlowBox, Label, ListBox, ListBoxRow, Orientation,
+    PolicyType, ScrolledWindow, SelectionMode,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::anim;
+use crate::chrome::{self, ChromeButton};
 use crate::config;
 use crate::desktop::{load_desktop_apps, DesktopApp};
 use crate::dmenu::DmenuEntry;
@@ -362,19 +364,26 @@ pub fn run_dmenu(
         let lines = Rc::clone(&lines);
         let exit_code = Rc::clone(&exit_code);
         app.connect_activate(move |app| {
+            let cfg = config::get();
+            let pill_w = cfg.window.width as i32;
             let window = layer_window(
                 app,
-                config::get().window.width as i32,
-                config::get().window.top_margin as i32,
+                chrome::window_width(cfg.window.width, false),
+                cfg.window.top_margin as i32,
             );
             let seen_active = Rc::new(Cell::new(false));
 
-            let container = GtkBox::new(Orientation::Vertical, 0);
+            let container = GtkBox::new(Orientation::Vertical, 12);
             container.add_css_class("launcher-box");
 
-            let input_row = GtkBox::new(Orientation::Horizontal, 4);
+            let search_bar = GtkBox::new(Orientation::Horizontal, 12);
+            search_bar.add_css_class("search-bar");
+            search_bar.set_width_request(pill_w);
+            let search_icon = glyph_image_sized(Glyph::Search, &cfg.theme.colors.muted, 20);
+            search_icon.add_css_class("search-icon");
             let badge = Label::new(None);
             badge.add_css_class("submenu-badge");
+            badge.set_valign(gtk4::Align::Center);
             if let Some(prompt) = prompt.as_deref() {
                 badge.set_text(prompt);
                 badge.set_visible(true);
@@ -386,9 +395,10 @@ pub fn run_dmenu(
             if let Some(placeholder) = placeholder.as_deref() {
                 entry.set_placeholder_text(Some(placeholder));
             }
-            input_row.append(&badge);
-            input_row.append(&entry);
-            container.append(&input_row);
+            search_bar.append(&search_icon);
+            search_bar.append(&badge);
+            search_bar.append(&entry);
+            container.append(&search_bar);
 
             let list_box = ListBox::new();
             list_box.set_selection_mode(SelectionMode::Single);
@@ -401,7 +411,13 @@ pub fn run_dmenu(
                 .child(&list_box)
                 .build();
             scrolled.add_css_class("results-scroll");
-            container.append(&scrolled);
+
+            let results_panel = GtkBox::new(Orientation::Vertical, 0);
+            results_panel.add_css_class("results-panel");
+            results_panel.set_width_request(pill_w);
+            results_panel.append(&scrolled);
+            results_panel.set_visible(false);
+            container.append(&results_panel);
 
             window.set_child(Some(&container));
 
@@ -410,14 +426,14 @@ pub fn run_dmenu(
                 let lines = Rc::clone(&lines);
                 let current = Rc::clone(&current);
                 let list_box = list_box.clone();
-                let scrolled = scrolled.clone();
+                let results_panel = results_panel.clone();
                 let entry = entry.clone();
                 Rc::new(move || {
                     let mut ranked = crate::dmenu::rank_lines(&entry.text(), &lines.borrow());
                     ranked.truncate(MAX_DMENU_ROWS);
                     populate_dmenu_list(&list_box, &ranked);
                     *current.borrow_mut() = ranked;
-                    scrolled.set_visible(!current.borrow().is_empty());
+                    results_panel.set_visible(!current.borrow().is_empty());
                 })
             };
             {
@@ -670,24 +686,27 @@ fn build_window(
     let inline_script: Rc<RefCell<Option<InlineScript>>> = Rc::new(RefCell::new(None));
     let inline_generation: Rc<Cell<u64>> = Rc::new(Cell::new(0));
 
+    let cfg = config::get();
+    let pill_w = cfg.window.width as i32;
     let window = layer_window(
         app,
-        config::get().window.width as i32,
-        config::get().window.top_margin as i32,
+        chrome::window_width(cfg.window.width, true),
+        cfg.window.top_margin as i32,
     );
 
     let container = GtkBox::new(Orientation::Vertical, 12);
     container.add_css_class("launcher-box");
 
-    let search_bar = GtkBox::new(Orientation::Horizontal, 8);
-    search_bar.add_css_class("search-bar");
+    let search_row = GtkBox::new(Orientation::Horizontal, chrome::BUTTON_GAP as i32);
+    search_row.add_css_class("search-row");
 
-    let search_icon_slot = CenterBox::new();
-    search_icon_slot.set_size_request(24, 24);
-    search_icon_slot.set_valign(gtk4::Align::Center);
-    let search_icon = glyph_image(Glyph::Search, &config::get().theme.colors.muted);
+    let search_bar = GtkBox::new(Orientation::Horizontal, 12);
+    search_bar.add_css_class("search-bar");
+    search_bar.set_width_request(pill_w);
+
+    let search_icon = glyph_image_sized(Glyph::Search, &cfg.theme.colors.muted, 20);
     search_icon.add_css_class("search-icon");
-    search_icon_slot.set_center_widget(Some(&search_icon));
+    search_icon.set_valign(gtk4::Align::Center);
 
     let submenu_badge = Label::new(None);
     submenu_badge.add_css_class("submenu-badge");
@@ -701,35 +720,48 @@ fn build_window(
     entry.add_css_class("search-input");
     *entry_slot.borrow_mut() = Some(entry.clone());
 
-    let esc_badge = Label::new(Some("Esc"));
-    esc_badge.add_css_class("esc-badge");
-    esc_badge.set_valign(gtk4::Align::Center);
-
-    search_bar.append(&search_icon_slot);
+    search_bar.append(&search_icon);
     search_bar.append(&submenu_badge);
     search_bar.append(&entry);
-    search_bar.append(&esc_badge);
-    container.append(&search_bar);
+    search_row.append(&search_bar);
 
-    let chips_bar = GtkBox::new(Orientation::Horizontal, 0);
-    let chips_left = GtkBox::new(Orientation::Horizontal, 4);
-    chips_left.set_hexpand(true);
+    let chrome_buttons: Vec<(ChromeButton, Button, Glyph)> = ChromeButton::ALL
+        .into_iter()
+        .map(|kind| {
+            let glyph = match kind {
+                ChromeButton::Apps => Glyph::LayoutGrid,
+                ChromeButton::Files => Glyph::FileText,
+                ChromeButton::Actions => Glyph::Zap,
+                ChromeButton::Clipboard => Glyph::Clipboard,
+            };
+            let button = Button::new();
+            button.add_css_class("chrome-button");
+            button.set_focusable(false);
+            button.set_size_request(chrome::BUTTON_SIZE as i32, chrome::BUTTON_SIZE as i32);
+            button.update_property(&[Property::Label(kind.label())]);
+            if !kind.is_available() {
+                button.set_sensitive(false);
+            }
+            if let Some(hint) = kind.unavailable_hint() {
+                button.set_tooltip_text(Some(hint));
+                button.update_property(&[Property::Description(hint)]);
+            }
+            button.set_child(Some(&glyph_image_sized(
+                glyph,
+                &cfg.theme.colors.foreground,
+                20,
+            )));
+            search_row.append(&button);
+            (kind, button, glyph)
+        })
+        .collect();
 
-    let all_chip = Button::with_label("All");
-    all_chip.add_css_class("filter-chip");
-    all_chip.set_focusable(false);
+    container.append(&search_row);
 
-    let apps_chip = Button::with_label("Applications");
-    apps_chip.add_css_class("filter-chip");
-    apps_chip.set_focusable(false);
-
-    let scripts_chip = Button::with_label("Scripts");
-    scripts_chip.add_css_class("filter-chip");
-    scripts_chip.set_focusable(false);
-
-    chips_left.append(&all_chip);
-    chips_left.append(&apps_chip);
-    chips_left.append(&scripts_chip);
+    let results_panel = GtkBox::new(Orientation::Vertical, 0);
+    results_panel.add_css_class("results-panel");
+    results_panel.set_width_request(pill_w);
+    results_panel.set_halign(gtk4::Align::Start);
 
     let grid_chip = Button::new();
     grid_chip.add_css_class("grid-chip");
@@ -738,17 +770,9 @@ fn build_window(
     grid_icon_box.set_size_request(28, 28);
     grid_icon_box.set_center_widget(Some(&glyph_image(
         Glyph::LayoutGrid,
-        &config::get().theme.colors.muted,
+        &cfg.theme.colors.muted,
     )));
     grid_chip.set_child(Some(&grid_icon_box));
-
-    chips_bar.append(&chips_left);
-    chips_bar.append(&grid_chip);
-    container.append(&chips_bar);
-
-    let top_divider = GtkBox::new(Orientation::Horizontal, 0);
-    top_divider.add_css_class("section-divider");
-    container.append(&top_divider);
 
     // Full output of an inline script, shown as one wrapped block above the copy row.
     let inline_output_label = Label::new(None);
@@ -769,7 +793,7 @@ fn build_window(
     inline_output_section.add_css_class("inline-output-section");
     inline_output_section.append(&inline_output_scroll);
     inline_output_section.set_visible(false);
-    container.append(&inline_output_section);
+    results_panel.append(&inline_output_section);
 
     let list_box = ListBox::new();
     list_box.set_selection_mode(SelectionMode::Single);
@@ -784,7 +808,7 @@ fn build_window(
         .build();
     scrolled.add_css_class("results-scroll");
     scrolled.set_visible(false);
-    container.append(&scrolled);
+    results_panel.append(&scrolled);
 
     let flow_box = FlowBox::builder()
         .selection_mode(SelectionMode::Single)
@@ -806,7 +830,7 @@ fn build_window(
         .build();
     grid_scrolled.add_css_class("results-scroll");
     grid_scrolled.set_visible(false);
-    container.append(&grid_scrolled);
+    results_panel.append(&grid_scrolled);
 
     let empty_state = GtkBox::new(Orientation::Vertical, 8);
     empty_state.add_css_class("empty-state");
@@ -821,31 +845,44 @@ fn build_window(
     empty_state.append(&empty_title);
     empty_state.append(&empty_subtitle);
     empty_state.set_visible(false);
-    container.append(&empty_state);
+    results_panel.append(&empty_state);
 
-    let bottom_divider = GtkBox::new(Orientation::Horizontal, 0);
-    bottom_divider.add_css_class("section-divider");
-    container.append(&bottom_divider);
-
-    let footer_label = Label::new(Some("↑ ↓ Navigate Enter opens selection"));
+    let footer_row = GtkBox::new(Orientation::Horizontal, 8);
+    footer_row.add_css_class("panel-footer");
+    let footer_label = Label::new(Some("enter open  tab filter  esc close"));
     footer_label.add_css_class("launcher-footer");
     footer_label.set_xalign(0.0);
-    container.append(&footer_label);
+    footer_label.set_hexpand(true);
+    footer_row.append(&footer_label);
+    footer_row.append(&grid_chip);
+    results_panel.append(&footer_row);
+    container.append(&results_panel);
 
     anim::install(&window, &container);
 
     let sync_chips = {
-        let all_chip = all_chip.clone();
-        let apps_chip = apps_chip.clone();
-        let scripts_chip = scripts_chip.clone();
+        let chrome_buttons = chrome_buttons.clone();
         Rc::new(move |mode: FilterMode| {
-            all_chip.remove_css_class("active");
-            apps_chip.remove_css_class("active");
-            scripts_chip.remove_css_class("active");
-            match mode {
-                FilterMode::All => all_chip.add_css_class("active"),
-                FilterMode::Applications => apps_chip.add_css_class("active"),
-                FilterMode::Scripts => scripts_chip.add_css_class("active"),
+            let active_button = chrome::button_for_mode(mode);
+            let colors = &config::get().theme.colors;
+            for (kind, button, glyph) in &chrome_buttons {
+                let is_active = active_button == Some(*kind);
+                if is_active {
+                    button.add_css_class("active");
+                } else {
+                    button.remove_css_class("active");
+                }
+                button.update_state(&[State::Pressed(if is_active {
+                    AccessibleTristate::True
+                } else {
+                    AccessibleTristate::False
+                })]);
+                let color = if is_active {
+                    colors.background.as_str()
+                } else {
+                    colors.foreground.as_str()
+                };
+                button.set_child(Some(&glyph_image_sized(*glyph, color, 20)));
             }
         })
     };
@@ -1096,12 +1133,12 @@ fn build_window(
             refresh_list(&entry.text(), false);
             entry.grab_focus();
         };
-        let set_all = set_filter.clone();
-        all_chip.connect_clicked(move |_| set_all(FilterMode::All));
-        let set_apps = set_filter.clone();
-        apps_chip.connect_clicked(move |_| set_apps(FilterMode::Applications));
-        let set_scripts = set_filter.clone();
-        scripts_chip.connect_clicked(move |_| set_scripts(FilterMode::Scripts));
+        for (kind, button, _) in &chrome_buttons {
+            if let Some(mode) = kind.filter_mode() {
+                let set_filter = set_filter.clone();
+                button.connect_clicked(move |_| set_filter(mode));
+            }
+        }
     }
 
     {
@@ -1389,7 +1426,15 @@ fn build_window(
         });
     }
 
-    watch_config(&window, &catalog, &refresh_list, &entry, &scrolled);
+    watch_config(
+        &window,
+        &search_bar,
+        &results_panel,
+        &catalog,
+        &refresh_list,
+        &entry,
+        &scrolled,
+    );
 
     let reindex_pending = Rc::new(Cell::new(false));
     {
@@ -1791,6 +1836,8 @@ fn load_css() {
 /// the target, so the monitor watches moves and a short debounce merges the event burst.
 fn watch_config<F: Fn(&str, bool) + 'static>(
     window: &ApplicationWindow,
+    search_bar: &GtkBox,
+    results_panel: &GtkBox,
     catalog: &Rc<RefCell<Vec<SearchItem>>>,
     refresh_list: &Rc<F>,
     entry: &Entry,
@@ -1813,6 +1860,8 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
     };
     let pending = Rc::new(Cell::new(false));
     let window = window.downgrade();
+    let search_bar = search_bar.clone();
+    let results_panel = results_panel.clone();
     let catalog = Rc::clone(catalog);
     let refresh_list = Rc::clone(refresh_list);
     let entry = entry.clone();
@@ -1825,6 +1874,8 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
         }
         let pending = Rc::clone(&pending);
         let window = window.clone();
+        let search_bar = search_bar.clone();
+        let results_panel = results_panel.clone();
         let catalog = Rc::clone(&catalog);
         let refresh_list = Rc::clone(&refresh_list);
         let entry = entry.clone();
@@ -1836,7 +1887,10 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
             };
             let config = config::reload();
             load_css();
-            window.set_default_size(config.window.width as i32, -1);
+            let pill_w = config.window.width as i32;
+            search_bar.set_width_request(pill_w);
+            results_panel.set_width_request(pill_w);
+            window.set_default_size(chrome::window_width(config.window.width, true), -1);
             window.set_margin(Edge::Top, config.window.top_margin as i32);
             *catalog.borrow_mut() = build_catalog();
             if window.is_visible() {

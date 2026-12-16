@@ -1,5 +1,6 @@
 mod anim;
 mod calc;
+mod chrome;
 mod cli;
 mod config;
 mod desktop;

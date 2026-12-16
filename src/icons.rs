@@ -39,6 +39,7 @@ pub enum Glyph {
     FileText,
     Search,
     LayoutGrid,
+    Zap,
 }
 
 impl Glyph {
@@ -56,6 +57,7 @@ impl Glyph {
             Self::FileText => "file-text",
             Self::Search => "search",
             Self::LayoutGrid => "layout-grid",
+            Self::Zap => "zap",
         }
     }
 
@@ -230,6 +232,7 @@ mod tests {
             Glyph::FileText,
             Glyph::Search,
             Glyph::LayoutGrid,
+            Glyph::Zap,
         ] {
             assert!(
                 glyph.svg().starts_with("<svg"),

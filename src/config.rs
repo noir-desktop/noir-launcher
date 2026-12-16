@@ -469,6 +469,14 @@ fn load() -> Config {
 /// so substitution cannot inject CSS. The launcher placeholder names stay
 /// valid by passing them as `extras` to the shared renderer.
 pub fn render_css(template: &str, theme: &Theme) -> String {
+    render_css_with_variant(template, theme, noir_ui::css::Variant::Dark)
+}
+
+pub fn render_css_with_variant(
+    template: &str,
+    theme: &Theme,
+    variant: noir_ui::css::Variant,
+) -> String {
     let radius = theme.radius.to_string();
     let radius_small = (theme.radius - 2).max(0).to_string();
     let extras = [
@@ -484,7 +492,7 @@ pub fn render_css(template: &str, theme: &Theme) -> String {
         ("radius", radius.as_str()),
         ("radius_small", radius_small.as_str()),
     ];
-    noir_ui::css::render(template, noir_ui::css::Variant::Dark, &extras)
+    noir_ui::css::render(template, variant, &extras)
 }
 
 fn slot() -> &'static RwLock<&'static Config> {
@@ -749,18 +757,50 @@ mod theme_tests {
 }
 
 .launcher-box {
-  background-color: #121214;
-  border: 1px solid #222226;
-  border-radius: 16px;
-  padding: 16px;
+  background-color: transparent;
+  border: none;
+  padding: 0;
+}
+
+.search-row {
+  background: transparent;
 }
 
 .search-bar {
-  background-color: #0B0B0C;
-  border: 1px solid #F5A623;
-  border-radius: 12px;
-  min-height: 48px;
-  padding: 0 8px;
+  background-color: #121214;
+  border: none;
+  border-radius: 9999px;
+  min-height: 54px;
+  padding: 0 20px;
+}
+
+button.chrome-button {
+  background: none;
+  background-color: #121214;
+  color: #F4F4F5;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 9999px;
+  min-width: 54px;
+  min-height: 54px;
+  padding: 0;
+}
+
+button.chrome-button.active {
+  background-color: #F5A623;
+  color: #0B0B0C;
+}
+
+button.chrome-button:disabled {
+  opacity: 0.45;
+}
+
+.results-panel {
+  background-color: #121214;
+  border: none;
+  border-radius: 26px;
+  padding: 8px 8px 12px;
 }
 
 .search-icon {
@@ -785,10 +825,11 @@ entry.search-input {
   caret-color: #F5A623;
   font-family: "Inter", sans-serif;
   font-size: 16px;
+  font-weight: 400;
   border: none;
   outline: none;
   box-shadow: none;
-  min-height: 46px;
+  min-height: 54px;
   padding: 0 4px;
 }
 
@@ -799,41 +840,6 @@ entry.search-input text {
 entry.search-input placeholder {
   color: #A1A1AA;
   opacity: 1;
-}
-
-.esc-badge {
-  background-color: #18181B;
-  color: #A1A1AA;
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-family: "Inter", sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-button.filter-chip {
-  background: none;
-  background-color: #121214;
-  color: #F4F4F5;
-  border: none;
-  outline: none;
-  box-shadow: none;
-  border-radius: 999px;
-  min-height: 28px;
-  padding: 0 10px;
-  font-family: "Inter", sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-button.filter-chip.active {
-  background-color: alpha(#F5A623, 0.15);
-  color: #F5A623;
-}
-
-button.filter-chip.disabled {
-  background-color: #121214;
-  color: #A1A1AA;
 }
 
 button.grid-chip {
@@ -879,9 +885,9 @@ list.results-list {
 
 list.results-list row.result-row {
   background: transparent;
-  border-radius: 12px;
-  min-height: 48px;
-  padding: 6px 12px;
+  border-radius: 16px;
+  min-height: 44px;
+  padding: 0 12px;
 }
 
 list.results-list row.result-row + row.result-row {
@@ -1020,6 +1026,29 @@ flowbox.grid-list .emoji-glyph {
     fn theme_render_matches_golden_default_css() {
         let rendered = render_css(include_str!("style.css"), &Theme::default());
         assert_eq!(rendered, ORIGINAL_CSS);
+    }
+
+    #[test]
+    fn chrome_css_renders_for_every_variant() {
+        let tpl = include_str!("style.css");
+        for variant in [noir_ui::css::Variant::Dark, noir_ui::css::Variant::Light] {
+            let rendered = render_css_with_variant(tpl, &Theme::default(), variant);
+            assert!(!rendered.contains("{{"));
+            assert!(!rendered.contains("}}"));
+            assert!(rendered.contains("border-radius: 9999px;"));
+            assert!(rendered.contains("border-radius: 26px;"));
+            assert!(rendered.contains("border-radius: 16px;"));
+            for sel in [
+                ".search-row",
+                ".search-bar",
+                "button.chrome-button",
+                "button.chrome-button.active",
+                "button.chrome-button:disabled",
+                ".results-panel",
+            ] {
+                assert!(rendered.contains(sel), "missing selector {sel}");
+            }
+        }
     }
 
     #[test]

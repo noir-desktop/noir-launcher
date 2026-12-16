@@ -3,18 +3,50 @@ window {
 }
 
 .launcher-box {
-  background-color: {{surface}};
-  border: 1px solid {{border}};
-  border-radius: 16px;
-  padding: 16px;
+  background-color: transparent;
+  border: none;
+  padding: 0;
+}
+
+.search-row {
+  background: transparent;
 }
 
 .search-bar {
-  background-color: {{background}};
-  border: 1px solid {{accent}};
-  border-radius: 12px;
-  min-height: 48px;
-  padding: 0 8px;
+  background-color: {{surface}};
+  border: none;
+  border-radius: {{radius_pill}};
+  min-height: 54px;
+  padding: 0 20px;
+}
+
+button.chrome-button {
+  background: none;
+  background-color: {{surface}};
+  color: {{foreground}};
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: {{radius_pill}};
+  min-width: 54px;
+  min-height: 54px;
+  padding: 0;
+}
+
+button.chrome-button.active {
+  background-color: {{accent}};
+  color: {{accent_onPrimary}};
+}
+
+button.chrome-button:disabled {
+  opacity: 0.45;
+}
+
+.results-panel {
+  background-color: {{surface}};
+  border: none;
+  border-radius: {{radius_frame}};
+  padding: 8px 8px 12px;
 }
 
 .search-icon {
@@ -39,10 +71,11 @@ entry.search-input {
   caret-color: {{accent}};
   font-family: "{{font_sans}}", sans-serif;
   font-size: 16px;
+  font-weight: 400;
   border: none;
   outline: none;
   box-shadow: none;
-  min-height: 46px;
+  min-height: 54px;
   padding: 0 4px;
 }
 
@@ -53,41 +86,6 @@ entry.search-input text {
 entry.search-input placeholder {
   color: {{muted}};
   opacity: 1;
-}
-
-.esc-badge {
-  background-color: {{selected}};
-  color: {{muted}};
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-family: "{{font_sans}}", sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-button.filter-chip {
-  background: none;
-  background-color: {{surface}};
-  color: {{foreground}};
-  border: none;
-  outline: none;
-  box-shadow: none;
-  border-radius: 999px;
-  min-height: 28px;
-  padding: 0 10px;
-  font-family: "{{font_sans}}", sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-button.filter-chip.active {
-  background-color: alpha({{accent}}, 0.15);
-  color: {{accent}};
-}
-
-button.filter-chip.disabled {
-  background-color: {{surface}};
-  color: {{muted}};
 }
 
 button.grid-chip {
@@ -133,9 +131,9 @@ list.results-list {
 
 list.results-list row.result-row {
   background: transparent;
-  border-radius: 12px;
-  min-height: 48px;
-  padding: 6px 12px;
+  border-radius: {{radius_card}};
+  min-height: 44px;
+  padding: 0 12px;
 }
 
 list.results-list row.result-row + row.result-row {

@@ -8,6 +8,8 @@ const MIN_WIDTH: i64 = 320;
 const MAX_WIDTH: i64 = 1600;
 const MIN_TOP_MARGIN: i64 = 0;
 const MAX_TOP_MARGIN: i64 = 2000;
+const MIN_OFFSET_X: i64 = -1000;
+const MAX_OFFSET_X: i64 = 1000;
 const MIN_MAX_RESULTS: i64 = 1;
 const MAX_MAX_RESULTS: i64 = 20;
 const MIN_RADIUS: i64 = 0;
@@ -19,6 +21,7 @@ const MAX_MOTION_SPEED: f64 = 3.0;
 pub struct WindowConfig {
     pub width: i64,
     pub top_margin: i64,
+    pub offset_x: i64,
     pub max_results: usize,
 }
 
@@ -60,6 +63,7 @@ impl Default for WindowConfig {
         Self {
             width: 640,
             top_margin: 280,
+            offset_x: 0,
             max_results: 8,
         }
     }
@@ -166,6 +170,14 @@ fn parse_window(value: &serde_json::Value, config: &mut Config, warnings: &mut V
                 config.window.top_margin = margin;
             }
             _ => warnings.push("window.top_margin: invalid value, using default".to_string()),
+        }
+    }
+    if let Some(raw) = object.get("offset_x") {
+        match read_integer(raw) {
+            Some(offset) if (MIN_OFFSET_X..=MAX_OFFSET_X).contains(&offset) => {
+                config.window.offset_x = offset;
+            }
+            _ => warnings.push("window.offset_x: invalid value, using default".to_string()),
         }
     }
     if let Some(raw) = object.get("max_results") {
@@ -385,7 +397,7 @@ pub fn parse_config(json: &str, home: Option<&Path>) -> (Config, Vec<String>) {
 }
 
 const DEFAULT_CONFIG_JSON: &str = r##"{
-  "window": { "width": 640, "top_margin": 280, "max_results": 8 },
+  "window": { "width": 640, "top_margin": 280, "offset_x": 0, "max_results": 8 },
   "terminal": "ghostty",
   "theme": {
     "colors": {
@@ -1040,6 +1052,35 @@ flowbox.grid-list .emoji-glyph {
     fn theme_render_matches_golden_default_css() {
         let rendered = render_css(include_str!("style.css"), &Theme::default());
         assert_eq!(rendered, ORIGINAL_CSS);
+    }
+
+    #[test]
+    fn offset_default_and_valid_values() {
+        let (cfg, warnings) = parse_config("{}", None);
+        assert_eq!(cfg.window.offset_x, 0);
+        assert!(warnings.is_empty());
+
+        for val in [-1000, 0, 120, 1000] {
+            let json = format!("{{\"window\":{{\"offset_x\":{val}}}}}");
+            let (cfg, warnings) = parse_config(&json, None);
+            assert_eq!(cfg.window.offset_x, val);
+            assert!(warnings.is_empty(), "unexpected warnings for {val}");
+        }
+    }
+
+    #[test]
+    fn offset_invalid_values_warn_and_keep_default() {
+        for raw in ["-1001", "1001", "\"5\"", "1.5", "null"] {
+            let json = format!("{{\"window\":{{\"offset_x\":{raw}}}}}");
+            let (cfg, warnings) = parse_config(&json, None);
+            assert_eq!(cfg.window.offset_x, 0, "for {raw}");
+            assert!(
+                warnings
+                    .iter()
+                    .any(|w| w == "window.offset_x: invalid value, using default"),
+                "missing warning for {raw}: {warnings:?}"
+            );
+        }
     }
 
     #[test]

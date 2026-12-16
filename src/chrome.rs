@@ -122,6 +122,13 @@ pub fn footer_hints(has_results: bool, grid: bool) -> &'static str {
     }
 }
 
+pub fn horizontal_margin(offset_x: i64, window_width: i32, monitor_width: i32) -> Option<i32> {
+    if offset_x == 0 {
+        return None;
+    }
+    Some(((i64::from(monitor_width) - i64::from(window_width)) / 2 + offset_x).max(0) as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +337,13 @@ mod tests {
             "enter open  tab filter  arrows move  esc close"
         );
         assert_eq!(footer_hints(false, false), "esc close");
+    }
+
+    #[test]
+    fn offset_margin_table() {
+        assert_eq!(horizontal_margin(0, 896, 2560), None);
+        assert_eq!(horizontal_margin(120, 896, 2560), Some(952));
+        assert_eq!(horizontal_margin(-1000, 896, 2560), Some(0));
+        assert_eq!(horizontal_margin(50, 1200, 1000), Some(0));
     }
 }

@@ -33,9 +33,39 @@ use crate::visibility::Visibility;
 
 const MAX_DMENU_ROWS: usize = 50;
 
+fn apply_horizontal_offset(window: &ApplicationWindow, offset_x: i64, window_width: i32) {
+    let margin = gdk::Display::default().and_then(|display| {
+        let monitor = window
+            .surface()
+            .and_then(|surface| display.monitor_at_surface(&surface))
+            .or_else(|| {
+                display
+                    .monitors()
+                    .item(0)
+                    .and_then(|obj| obj.downcast::<gdk::Monitor>().ok())
+            })?;
+        chrome::horizontal_margin(offset_x, window_width, monitor.geometry().width())
+    });
+    match margin {
+        Some(m) => {
+            window.set_anchor(Edge::Left, true);
+            window.set_margin(Edge::Left, m);
+        }
+        None => {
+            window.set_anchor(Edge::Left, false);
+            window.set_margin(Edge::Left, 0);
+        }
+    }
+}
+
 /// Builds a layer-shell overlay window with the shared Terminal Noir setup:
 /// centered overlay, exclusive keyboard focus, amber box dimensions.
-fn layer_window(app: &Application, width: i32, top_margin: i32) -> ApplicationWindow {
+fn layer_window(
+    app: &Application,
+    width: i32,
+    top_margin: i32,
+    offset_x: i64,
+) -> ApplicationWindow {
     load_css();
     let window = ApplicationWindow::builder()
         .application(app)
@@ -51,6 +81,7 @@ fn layer_window(app: &Application, width: i32, top_margin: i32) -> ApplicationWi
     window.set_namespace(Some("noir-launcher"));
     window.set_anchor(Edge::Top, true);
     window.set_margin(Edge::Top, top_margin);
+    apply_horizontal_offset(&window, offset_x, width);
     window
 }
 
@@ -273,6 +304,14 @@ pub fn run(start_time: Instant, initial_args: &[&str]) -> glib::ExitCode {
             build_window(app, log, &entry_slot, &exit_modes_slot, &open_inline_slot).upcast()
         });
         if let Some(title) = pending_script.borrow_mut().take() {
+            let cfg = config::get();
+            if let Some(app_win) = window.downcast_ref::<ApplicationWindow>() {
+                apply_horizontal_offset(
+                    app_win,
+                    cfg.window.offset_x,
+                    chrome::window_width(cfg.window.width, true),
+                );
+            }
             window.present();
             let open_inline = open_inline_slot.borrow().clone();
             if let Some(open_inline) = open_inline {
@@ -281,6 +320,14 @@ pub fn run(start_time: Instant, initial_args: &[&str]) -> glib::ExitCode {
                 }
             }
         } else if let Some(query) = pending_query.borrow_mut().take() {
+            let cfg = config::get();
+            if let Some(app_win) = window.downcast_ref::<ApplicationWindow>() {
+                apply_horizontal_offset(
+                    app_win,
+                    cfg.window.offset_x,
+                    chrome::window_width(cfg.window.width, true),
+                );
+            }
             window.present();
             let exit = exit_modes_slot.borrow().clone();
             if let Some(exit) = exit {
@@ -299,6 +346,14 @@ pub fn run(start_time: Instant, initial_args: &[&str]) -> glib::ExitCode {
             };
             match visibility.toggled() {
                 Visibility::Shown => {
+                    let cfg = config::get();
+                    if let Some(app_win) = window.downcast_ref::<ApplicationWindow>() {
+                        apply_horizontal_offset(
+                            app_win,
+                            cfg.window.offset_x,
+                            chrome::window_width(cfg.window.width, true),
+                        );
+                    }
                     window.present();
                     anim::reopen();
                 }
@@ -368,6 +423,7 @@ pub fn run_dmenu(
                 app,
                 chrome::window_width(cfg.window.width, false),
                 cfg.window.top_margin as i32,
+                cfg.window.offset_x,
             );
             let seen_active = Rc::new(Cell::new(false));
 
@@ -690,6 +746,7 @@ fn build_window(
         app,
         chrome::window_width(cfg.window.width, true),
         cfg.window.top_margin as i32,
+        cfg.window.offset_x,
     );
 
     let container = GtkBox::new(Orientation::Vertical, 12);
@@ -1914,8 +1971,10 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
             let pill_w = config.window.width as i32;
             search_bar.set_width_request(pill_w);
             results_panel.set_width_request(pill_w);
-            window.set_default_size(chrome::window_width(config.window.width, true), -1);
+            let win_w = chrome::window_width(config.window.width, true);
+            window.set_default_size(win_w, -1);
             window.set_margin(Edge::Top, config.window.top_margin as i32);
+            apply_horizontal_offset(&window, config.window.offset_x, win_w);
             *catalog.borrow_mut() = build_catalog();
             if window.is_visible() {
                 refresh_list(&entry.text(), scrolled.is_visible());

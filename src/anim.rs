@@ -17,7 +17,6 @@ use crate::config;
 use crate::motion::{
     self, CloseGuard, FrameClock, Spring, SpringConfig, Surface, CLOSE_DEADLINE_MS, RISE_PX,
 };
-use gtk4::ListBox;
 use std::time::Duration;
 
 /// Progress distance below which the spring counts as settled.
@@ -271,7 +270,6 @@ impl Motion {
     }
 
     fn reset(&self) {
-        cancel_cascade();
         self.stop_tick();
         self.cancel_deadline();
         self.guard.borrow_mut().cancel();
@@ -337,78 +335,4 @@ pub fn hide_now_if_reduced(window: &impl IsA<Widget>) {
 /// Turns a running exit back into an entry from the current position.
 pub fn reopen() {
     with_motion(|motion| motion.reopen());
-}
-
-/// One result row waiting to fade in.
-struct RowFade {
-    row: Widget,
-    delay: f64,
-    spring: Spring,
-}
-
-thread_local! {
-    static LIST_TICK: RefCell<Option<TickCallbackId>> = const { RefCell::new(None) };
-}
-
-fn cancel_cascade() {
-    if let Some(id) = LIST_TICK.with(|tick| tick.borrow_mut().take()) {
-        id.remove();
-    }
-}
-
-/// Fades the rows of `list` in one after another. Call when the list appears,
-/// not on every keystroke. Does nothing when list motion is off.
-pub fn cascade_in(list: &ListBox) {
-    cancel_cascade();
-    let system_reduced = gtk4::Settings::default().is_some_and(|s| !s.is_gtk_enable_animations());
-    let speed = config::get()
-        .motion
-        .effective_speed(Surface::List, system_reduced);
-    if speed <= 0.0 {
-        return;
-    }
-    let fade = motion::scaled(SpringConfig::critical(420.0, 1.0), speed);
-    let mut rows = Vec::new();
-    let mut index = 0;
-    let mut child = list.first_child();
-    while let Some(row) = child {
-        child = row.next_sibling();
-        row.set_opacity(0.0);
-        rows.push(RowFade {
-            row,
-            delay: motion::cascade_delay_ms(index, speed) / 1000.0,
-            spring: {
-                let mut spring = Spring::new(fade, 0.0, REST_EPSILON);
-                spring.set_target(1.0);
-                spring
-            },
-        });
-        index += 1;
-    }
-    if rows.is_empty() {
-        return;
-    }
-    let state = RefCell::new((rows, FrameClock::default(), 0.0_f64));
-    let id = list.add_tick_callback(move |_, frame_clock| {
-        let mut state = state.borrow_mut();
-        let (rows, clock, elapsed) = &mut *state;
-        let dt = clock.tick(frame_clock.frame_time());
-        *elapsed += dt;
-        let mut moving = false;
-        for fade in rows.iter_mut() {
-            if *elapsed < fade.delay {
-                moving = true;
-                continue;
-            }
-            moving |= fade.spring.step(dt);
-            fade.row.set_opacity(fade.spring.value().clamp(0.0, 1.0));
-        }
-        if moving {
-            glib::ControlFlow::Continue
-        } else {
-            LIST_TICK.with(|tick| tick.borrow_mut().take());
-            glib::ControlFlow::Break
-        }
-    });
-    LIST_TICK.with(|tick| *tick.borrow_mut() = Some(id));
 }

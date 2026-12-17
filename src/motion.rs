@@ -4,21 +4,18 @@
 //! This module is pure (no GTK) so it can move into a shared crate later.
 //! The tokens mirror `noir-shell/shell/Motion.qml`; the shell uses Qt's
 //! `SpringAnimation` units, so the equivalent physical values are listed here.
-//! Rise and cascade step come from the `noir-ui` crate (`tokens::motion`).
+//! Rise comes from the `noir-ui` crate (`tokens::motion`). Result rows stay
+//! fully opaque on every rebuild so new results are readable from the first
+//! result frame; the window transform is the only entry motion.
 //!
 //! | Token        | noir-shell (Qt units) | Here (k, c, m)            |
 //! |--------------|-----------------------|---------------------------|
 //! | entry spring | stiffness 3.0 / 0.25  | 280, 24, 1 (zeta ~0.72)   |
 //! | exit spring  | damping 1.0           | critical (zeta = 1)       |
 //! | rise         | riseDistance 8        | `RISE_PX` (`RISE_DISTANCE`) |
-//! | cascade step | cascadeStepMs 30      | `CASCADE_STEP_MS` (`CASCADE_STEP_MS`) |
 
 /// Pixels a surface travels while it enters.
 pub const RISE_PX: f64 = noir_ui::tokens::motion::RISE_DISTANCE;
-/// Delay between consecutive list rows, before the speed multiplier.
-pub const CASCADE_STEP_MS: f64 = noir_ui::tokens::motion::CASCADE_STEP_MS as f64;
-/// Rows beyond this index arrive together with the last cascaded row.
-pub const CASCADE_MAX_ROWS: usize = 8;
 /// Longest frame step the solver accepts, so a hitch slows motion down
 /// instead of skipping it.
 pub const MAX_DT: f64 = 1.0 / 40.0;
@@ -204,10 +201,12 @@ impl FrameClock {
     }
 }
 
-/// Motion surfaces the launcher animates.
+/// Motion surfaces the launcher animates. `List` stays so existing
+/// `motion.surfaces.list` settings keep parsing; rows no longer animate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Window,
+    #[cfg_attr(not(test), allow(dead_code))]
     List,
 }
 
@@ -307,15 +306,6 @@ impl CloseGuard {
     pub fn deadline_fires(&self, generation: u64) -> bool {
         self.closing && self.generation == generation
     }
-}
-
-/// Milliseconds a row waits before it starts, by index. Rows past
-/// `CASCADE_MAX_ROWS` share the last delay. Zero speed means no delay.
-pub fn cascade_delay_ms(index: usize, speed: f64) -> f64 {
-    if speed <= 0.0 {
-        return 0.0;
-    }
-    index.min(CASCADE_MAX_ROWS) as f64 * CASCADE_STEP_MS / speed
 }
 
 #[cfg(test)]
@@ -566,14 +556,9 @@ mod tests {
     }
 
     #[test]
-    fn cascade_delay_grows_then_caps() {
-        assert_eq!(cascade_delay_ms(0, 1.0), 0.0);
-        assert_eq!(cascade_delay_ms(2, 1.0), 2.0 * CASCADE_STEP_MS);
-        assert_eq!(
-            cascade_delay_ms(50, 1.0),
-            CASCADE_MAX_ROWS as f64 * CASCADE_STEP_MS
-        );
-        assert_eq!(cascade_delay_ms(3, 2.0), 3.0 * CASCADE_STEP_MS / 2.0);
-        assert_eq!(cascade_delay_ms(3, 0.0), 0.0);
+    fn list_rows_have_no_staggered_delay() {
+        // The row cascade is gone: rebuilt results must be readable from the
+        // first result frame, so no per-row delay helper may come back.
+        assert_eq!(entry_opacity(), 1.0);
     }
 }

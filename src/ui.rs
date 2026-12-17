@@ -91,6 +91,15 @@ type ExitSlot = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 /// Shared handle that opens an inline script by title, filled once the window exists.
 type OpenInlineSlot = Rc<RefCell<Option<Rc<dyn Fn(&str) -> bool>>>>;
 
+/// Sets the search entry without running the `changed` refresh: the caller
+/// performs the single explicit `refresh_list` for the same input event, so
+/// one keystroke or filter commit never rebuilds the list twice.
+fn set_entry_text(entry: &Entry, hold: &Rc<Cell<bool>>, text: &str) {
+    hold.set(true);
+    entry.set_text(text);
+    hold.set(false);
+}
+
 /// A dotfiles script that answers inline: typing runs it and lists stdout rows.
 #[derive(Clone)]
 struct InlineScript {
@@ -739,6 +748,7 @@ fn build_window(
     let row_meta: Rc<RefCell<Vec<RowMeta>>> = Rc::new(RefCell::new(Vec::new()));
     let inline_script: Rc<RefCell<Option<InlineScript>>> = Rc::new(RefCell::new(None));
     let inline_generation: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let refresh_hold: Rc<Cell<bool>> = Rc::new(Cell::new(false));
 
     let cfg = config::get();
     let pill_w = cfg.window.width as i32;
@@ -1042,9 +1052,7 @@ fn build_window(
         let current_results = Rc::clone(&current_results);
         let row_meta = Rc::clone(&row_meta);
         let list_box = list_box.clone();
-        let scrolled = scrolled.clone();
         let flow_box = flow_box.clone();
-        let grid_scrolled = grid_scrolled.clone();
         let submenu_badge = submenu_badge.clone();
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
@@ -1168,7 +1176,6 @@ fn build_window(
             };
             let has_results = !ranked.is_empty();
             let is_grid = view_mode.get() == ViewMode::Grid;
-            let was_visible = scrolled.is_visible() || grid_scrolled.is_visible();
             let top_hit = chrome::top_hit_applies(
                 filter_mode.get(),
                 query,
@@ -1176,13 +1183,12 @@ fn build_window(
                 inline_script.borrow().is_some(),
             );
 
+            // Rows stay fully opaque on every rebuild: new results are usable
+            // from the first result frame instead of fading in with a delay.
             if is_grid {
                 populate_grid(&flow_box, &ranked);
             } else {
                 populate_list_grouped(&list_box, &ranked, &row_meta, top_hit);
-                if has_results && !was_visible {
-                    anim::cascade_in(&list_box);
-                }
             }
             *current_results.borrow_mut() = ranked;
             show_panel_state(
@@ -1199,7 +1205,11 @@ fn build_window(
 
     {
         let refresh_list = Rc::clone(&refresh_list);
+        let refresh_hold = Rc::clone(&refresh_hold);
         entry.connect_changed(move |e| {
+            if refresh_hold.get() {
+                return;
+            }
             refresh_list(&e.text(), false);
         });
     }
@@ -1275,6 +1285,7 @@ fn build_window(
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
         let entry = entry.clone();
+        let refresh_hold = Rc::clone(&refresh_hold);
         let refresh_list = Rc::clone(&refresh_list);
         Rc::new(move |title: &str| {
             let Some(found) = find_inline_script(&catalog.borrow(), title) else {
@@ -1283,7 +1294,7 @@ fn build_window(
             *active_submenu.borrow_mut() = None;
             *inline_script.borrow_mut() = Some(found);
             inline_generation.set(inline_generation.get().wrapping_add(1));
-            entry.set_text("");
+            set_entry_text(&entry, &refresh_hold, "");
             refresh_list("", false);
             entry.grab_focus();
             true
@@ -1307,6 +1318,7 @@ fn build_window(
         let flow_box = flow_box.clone();
         let entry = entry.clone();
         let window = window.downgrade();
+        let refresh_hold = Rc::clone(&refresh_hold);
         let refresh_list = Rc::clone(&refresh_list);
 
         Rc::new(move || {
@@ -1332,7 +1344,7 @@ fn build_window(
 
             if let EntryKind::Submenu { category } = &item.kind {
                 *active_submenu.borrow_mut() = Some(category.clone());
-                entry.set_text("");
+                set_entry_text(&entry, &refresh_hold, "");
                 refresh_list("", true);
                 entry.grab_focus();
                 return;
@@ -1346,7 +1358,7 @@ fn build_window(
                         path: path.clone(),
                     });
                     inline_generation.set(inline_generation.get().wrapping_add(1));
-                    entry.set_text("");
+                    set_entry_text(&entry, &refresh_hold, "");
                     refresh_list("", false);
                     entry.grab_focus();
                     return;
@@ -1402,6 +1414,7 @@ fn build_window(
         let exit_modes = Rc::clone(&exit_modes);
         let scrolled = scrolled.clone();
         let grid_scrolled = grid_scrolled.clone();
+        let refresh_hold = Rc::clone(&refresh_hold);
         let refresh_list = Rc::clone(&refresh_list);
         let activate_selected = Rc::clone(&activate_selected);
 
@@ -1412,7 +1425,7 @@ fn build_window(
                 gdk::Key::Escape => {
                     if active_submenu.borrow().is_some() || inline_script.borrow().is_some() {
                         exit_modes();
-                        entry.set_text("");
+                        set_entry_text(&entry, &refresh_hold, "");
                         refresh_list("", false);
                     } else if let Some(window) = window.upgrade() {
                         anim::close(&window);
@@ -1536,13 +1549,14 @@ fn build_window(
         let sync_chips = Rc::clone(&sync_chips);
         let refresh_list = Rc::clone(&refresh_list);
         let entry = entry.clone();
+        let refresh_hold = Rc::clone(&refresh_hold);
         let scrolled = scrolled.clone();
         let catalog = Rc::clone(&catalog);
         window.connect_hide(move |window| {
             exit_modes();
             filter_mode.set(FilterMode::All);
             sync_chips(FilterMode::All);
-            entry.set_text("");
+            set_entry_text(&entry, &refresh_hold, "");
             refresh_list("", false);
             if log {
                 eprintln!("hidden");

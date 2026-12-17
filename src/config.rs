@@ -900,6 +900,7 @@ list.results-list row.result-row {
   border-radius: 16px;
   min-height: 44px;
   padding: 0 12px;
+  transition: background-color 110ms cubic-bezier(0.22, 1, 0.36, 1), color 110ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 list.results-list row.result-row + row.result-row {
@@ -931,6 +932,7 @@ list.results-list row.section-divider-row {
   font-family: "Inter", sans-serif;
   font-size: 14px;
   font-weight: 500;
+  transition: color 110ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .row-subtitle {
@@ -943,6 +945,7 @@ list.results-list row.section-divider-row {
   color: #A1A1AA;
   font-family: "Inter", sans-serif;
   font-size: 12px;
+  transition: color 110ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 list.results-list row.result-row:selected .row-category {

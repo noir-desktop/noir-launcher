@@ -34,6 +34,7 @@ mod imp {
         pub child: RefCell<Option<Widget>>,
         pub offset: Cell<f64>,
         pub opacity: Cell<f64>,
+        pub scale: Cell<f64>,
     }
 
     #[glib::object_subclass]
@@ -65,9 +66,18 @@ mod imp {
                 return;
             }
             snapshot.save();
+            let obj = self.obj();
+            let scale = self.scale.get() as f32;
             snapshot.translate(&graphene::Point::new(0.0, self.offset.get() as f32));
+            if (scale - 1.0).abs() > 0.0005 {
+                let cx = obj.width() as f32 * 0.5;
+                let cy = obj.height() as f32 * 0.5;
+                snapshot.translate(&graphene::Point::new(cx, cy));
+                snapshot.scale(scale, scale);
+                snapshot.translate(&graphene::Point::new(-cx, -cy));
+            }
             snapshot.push_opacity(opacity);
-            self.obj().snapshot_child(&child, snapshot);
+            obj.snapshot_child(&child, snapshot);
             snapshot.pop();
             snapshot.restore();
         }
@@ -82,6 +92,7 @@ impl MotionBin {
     fn new(child: &impl IsA<Widget>) -> MotionBin {
         let bin: MotionBin = glib::Object::new();
         bin.imp().opacity.set(0.0);
+        bin.imp().scale.set(0.985);
         child.set_parent(&bin);
         *bin.imp().child.borrow_mut() = Some(child.clone().upcast());
         bin
@@ -91,6 +102,7 @@ impl MotionBin {
         let imp = self.imp();
         imp.offset.set(RISE_PX * (1.0 - progress));
         imp.opacity.set(progress);
+        imp.scale.set(0.985 + 0.015 * progress);
         self.queue_draw();
     }
 }

@@ -20,6 +20,14 @@ window {
   padding: 0 10px 0 20px;
 }
 
+.search-bar.focused {
+  box-shadow: inset 0 0 0 1px {{accent}};
+}
+
+.search-bar.glass {
+  background-color: alpha({{surface}}, 0.5);
+}
+
 button.chrome-button {
   background: none;
   background-color: transparent;
@@ -51,6 +59,10 @@ button.chrome-button:disabled {
   border: none;
   border-radius: {{radius_frame}};
   padding: 8px 8px 12px;
+}
+
+.results-panel.glass {
+  background-color: alpha({{surface}}, 0.5);
 }
 
 .search-icon {

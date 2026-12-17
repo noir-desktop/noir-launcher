@@ -23,6 +23,7 @@ pub struct WindowConfig {
     pub top_margin: i64,
     pub offset_x: i64,
     pub max_results: usize,
+    pub blur: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +66,7 @@ impl Default for WindowConfig {
             top_margin: 280,
             offset_x: 0,
             max_results: 8,
+            blur: true,
         }
     }
 }
@@ -124,6 +126,48 @@ pub fn config_path(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Optio
         .map(|home| home.join(".config/noir-launcher/config.json"))
 }
 
+/// Locates the noir-shell config, whose `bar.blur` switch the launcher mirrors.
+pub fn shell_config_path(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    if let Some(xdg) = xdg_config_home.filter(|path| path.is_absolute()) {
+        return Some(xdg.join("noir-shell/config.json"));
+    }
+    home.filter(|path| path.is_absolute())
+        .map(|home| home.join(".config/noir-shell/config.json"))
+}
+
+/// Reads the shell's `bar.blur` switch. Anything unreadable or invalid reads
+/// as no opinion: the shell config is not ours to warn about.
+fn shell_blur_at(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<bool> {
+    let path = shell_config_path(xdg_config_home, home)?;
+    let content = std::fs::read_to_string(&path).ok()?;
+    serde_json::from_str::<serde_json::Value>(&content)
+        .ok()?
+        .get("bar")?
+        .get("blur")?
+        .as_bool()
+}
+
+/// Current shell `bar.blur` from the process environment.
+pub fn shell_blur() -> Option<bool> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME");
+    let home = std::env::var_os("HOME");
+    shell_blur_at(
+        xdg.as_deref().map(Path::new),
+        home.as_deref().map(Path::new),
+    )
+}
+
+/// Whether the pill and panel go translucent. Glass follows noir-shell:
+/// a readable shell config decides, otherwise `window.blur` decides.
+fn glass_for(window_blur: bool, shell: Option<bool>) -> bool {
+    shell.unwrap_or(window_blur)
+}
+
+/// Translucency for this run: shell first, `window.blur` as the fallback.
+pub fn glass_enabled() -> bool {
+    glass_for(get().window.blur, shell_blur())
+}
+
 fn is_valid_terminal(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -178,6 +222,12 @@ fn parse_window(value: &serde_json::Value, config: &mut Config, warnings: &mut V
                 config.window.offset_x = offset;
             }
             _ => warnings.push("window.offset_x: invalid value, using default".to_string()),
+        }
+    }
+    if let Some(raw) = object.get("blur") {
+        match raw.as_bool() {
+            Some(blur) => config.window.blur = blur,
+            None => warnings.push("window.blur: invalid value, using default".to_string()),
         }
     }
     if let Some(raw) = object.get("max_results") {
@@ -397,7 +447,7 @@ pub fn parse_config(json: &str, home: Option<&Path>) -> (Config, Vec<String>) {
 }
 
 const DEFAULT_CONFIG_JSON: &str = r##"{
-  "window": { "width": 640, "top_margin": 280, "offset_x": 0, "max_results": 8 },
+  "window": { "width": 640, "top_margin": 280, "offset_x": 0, "max_results": 8, "blur": true },
   "terminal": "ghostty",
   "theme": {
     "colors": {
@@ -619,6 +669,82 @@ mod tests {
     }
 
     #[test]
+    fn blur_defaults_to_true() {
+        let (config, warnings) = parse_config("{}", None);
+        assert!(warnings.is_empty());
+        assert!(config.window.blur);
+    }
+
+    #[test]
+    fn blur_accepts_true_and_false() {
+        for (json, expected) in [
+            ("{\"window\":{\"blur\":true}}", true),
+            ("{\"window\":{\"blur\":false}}", false),
+        ] {
+            let (config, warnings) = parse_config(json, None);
+            assert!(warnings.is_empty(), "for {json}");
+            assert_eq!(config.window.blur, expected, "for {json}");
+        }
+    }
+
+    #[test]
+    fn invalid_blur_values_keep_default_and_warn() {
+        for json in [
+            "{\"window\":{\"blur\":\"yes\"}}",
+            "{\"window\":{\"blur\":1}}",
+            "{\"window\":{\"blur\":null}}",
+        ] {
+            let (config, warnings) = parse_config(json, None);
+            assert!(config.window.blur, "for {json}");
+            assert!(
+                warnings.iter().any(|w| w.contains("window.blur")),
+                "for {json}"
+            );
+        }
+    }
+
+    #[test]
+    fn shell_config_path_mirrors_launcher_layout() {
+        let home = Path::new("/home/user");
+        assert_eq!(
+            shell_config_path(None, Some(home)),
+            Some(home.join(".config/noir-shell/config.json"))
+        );
+        assert_eq!(shell_config_path(None, None), None);
+    }
+
+    #[test]
+    fn shell_blur_reads_the_shell_bar_switch() {
+        let base =
+            std::env::temp_dir().join(format!("noir-launcher-shell-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join(".config/noir-shell")).unwrap();
+        let home = Some(base.as_path());
+        assert_eq!(shell_blur_at(None, home), None);
+        for (content, expected) in [
+            ("{\"bar\":{\"blur\":true}}", Some(true)),
+            ("{\"bar\":{\"blur\":false}}", Some(false)),
+            ("{\"bar\":{}}", None),
+            ("{\"bar\":{\"blur\":\"yes\"}}", None),
+            ("not json", None),
+        ] {
+            std::fs::write(base.join(".config/noir-shell/config.json"), content).unwrap();
+            assert_eq!(shell_blur_at(None, home), expected, "for {content}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn glass_follows_the_shell_and_falls_back_to_window_blur() {
+        assert!(glass_for(true, Some(true)));
+        assert!(!glass_for(true, Some(false)));
+        assert!(glass_for(false, Some(true)));
+        assert!(!glass_for(false, Some(false)));
+        assert!(glass_for(true, None));
+        assert!(!glass_for(false, None));
+    }
+
+    #[test]
     fn invalid_script_dirs_keep_default_and_warn() {
         let home = Path::new("/home/user");
         for json in [
@@ -786,6 +912,14 @@ mod theme_tests {
   padding: 0 10px 0 20px;
 }
 
+.search-bar.focused {
+  box-shadow: inset 0 0 0 1px #F5A623;
+}
+
+.search-bar.glass {
+  background-color: alpha(#121214, 0.5);
+}
+
 button.chrome-button {
   background: none;
   background-color: transparent;
@@ -817,6 +951,10 @@ button.chrome-button:disabled {
   border: none;
   border-radius: 26px;
   padding: 8px 8px 12px;
+}
+
+.results-panel.glass {
+  background-color: alpha(#121214, 0.5);
 }
 
 .search-icon {
@@ -1100,6 +1238,9 @@ flowbox.grid-list .emoji-glyph {
             for sel in [
                 ".search-row",
                 ".search-bar",
+                ".search-bar.focused",
+                ".search-bar.glass",
+                ".results-panel.glass",
                 "button.chrome-button",
                 "button.chrome-button.active",
                 "button.chrome-button:disabled",
@@ -1123,6 +1264,18 @@ flowbox.grid-list .emoji-glyph {
             !rendered.contains("transition:"),
             "result-row selection must not wait for a CSS transition"
         );
+    }
+
+    #[test]
+    fn focused_search_bar_uses_amber_ring_and_glass_is_translucent() {
+        // Same pattern as noir-lock's password pill: an inset box-shadow ring
+        // in accent, so the focused ring paints without resizing the pill.
+        let rendered = render_css(include_str!("style.css"), &Theme::default());
+        assert!(rendered.contains(".search-bar.focused"));
+        assert!(rendered.contains("box-shadow: inset 0 0 0 1px #F5A623;"));
+        assert!(rendered.contains(".search-bar.glass"));
+        assert!(rendered.contains(".results-panel.glass"));
+        assert!(rendered.contains("alpha(#121214, 0.5)"));
     }
 
     #[test]

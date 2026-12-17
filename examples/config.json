@@ -1,5 +1,5 @@
 {
-  "window": { "width": 640, "top_margin": 280, "offset_x": 0, "max_results": 8 },
+  "window": { "width": 640, "top_margin": 280, "offset_x": 0, "max_results": 8, "blur": true },
   "terminal": "ghostty",
   "script_dirs": ["~/.dotfiles/bin/utils"],
   "theme": {

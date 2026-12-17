@@ -60,23 +60,22 @@ install -Dm755 target/release/noir-launcher "$bin/noir-launcher"
 install -Dm755 scripts/toggle.sh "$bin/noir-launcher-toggle"
 echo "install: installed noir-launcher and noir-launcher-toggle into $bin"
 
-# A running daemon keeps the old code in memory, so replace it with the new one.
-# Only restart when one was running: never start a resident process unasked.
+# Kill any running noir-launcher process and start a fresh background instance.
 if [ "$restart" -eq 1 ]; then
-    pids=$(pgrep -f 'noir-launcher --background$' || true)
+    pids=$(pgrep -x noir-launcher || true)
     if [ -n "$pids" ]; then
         # shellcheck disable=SC2086
-        kill $pids
+        kill $pids 2>/dev/null || true
         waited=0
-        while pgrep -f 'noir-launcher --background$' >/dev/null 2>&1 && [ "$waited" -lt 20 ]; do
+        while pgrep -x noir-launcher >/dev/null 2>&1 && [ "$waited" -lt 20 ]; do
             sleep 0.1
             waited=$((waited + 1))
         done
-        if [ -n "${WAYLAND_DISPLAY-}" ]; then
-            setsid "$bin/noir-launcher" --background >/dev/null 2>&1 &
-            echo "install: restarted the background launcher"
-        else
-            echo "install: stopped the background launcher; no Wayland session, start it with: noir-launcher --background"
-        fi
+    fi
+    if [ -n "${WAYLAND_DISPLAY-}" ]; then
+        setsid "$bin/noir-launcher" --background >/dev/null 2>&1 &
+        echo "install: started a fresh background launcher"
+    else
+        echo "install: no Wayland session, start it with: noir-launcher --background"
     fi
 fi

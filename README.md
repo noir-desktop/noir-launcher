@@ -16,7 +16,7 @@ If you open apps, do quick math and run shell scripts throughout the day, Vicina
 - Type `2+2*10` and see `22`; press Enter to copy the result.
 - Run your own scripts, listed by the title you give them in a header comment.
 - Floating 54 px pill search field with four 54 px round filter buttons beside it: **Applications** and **Scripts** filter by mode (the other two, **Files** and **Clipboard**, stay dimmed as unavailable in normal mode).
-- Grouped results panel (`26 px` radius) with a `TOP HIT` section, an accent-filled top row, one-line rows with trailing kind/enter hints, and a footer (`enter open  tab filter  esc close`).
+- Grouped results panel (`26 px` radius) with a `TOP HIT` section, an accent-filled top row, and one-line rows with trailing kind/enter hints.
 - Stay resident, so the shortcut only shows or hides the window.
 - Close with Esc, or by clicking another window.
 

@@ -996,24 +996,6 @@ entry.search-input placeholder {
   opacity: 1;
 }
 
-button.grid-chip {
-  background: none;
-  background-color: #18181B;
-  color: #A1A1AA;
-  border: none;
-  outline: none;
-  box-shadow: none;
-  border-radius: 999px;
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0;
-}
-
-button.grid-chip.active {
-  background-color: alpha(#F5A623, 0.15);
-  color: #F5A623;
-}
-
 .section-divider {
   background-color: #222226;
   min-height: 1px;
@@ -1108,26 +1090,6 @@ list.results-list row.result-row:selected .enter-hint {
   font-weight: 500;
 }
 
-flowbox.grid-list {
-  background: transparent;
-}
-
-flowbox.grid-list flowboxchild.grid-item {
-  background-color: #0B0B0C;
-  border: 1px solid #222226;
-  border-radius: 12px;
-  padding: 12px 8px;
-}
-
-flowbox.grid-list flowboxchild.grid-item:selected {
-  background-color: #18181B;
-  border-color: #F5A623;
-}
-
-flowbox.grid-list .emoji-glyph {
-  font-size: 32px;
-}
-
 .app-icon {
   color: #A1A1AA;
 }
@@ -1162,12 +1124,6 @@ flowbox.grid-list .emoji-glyph {
 
 .panel-footer {
   padding: 8px 16px 0;
-}
-
-.launcher-footer {
-  color: #6B6B74;
-  font-family: "JetBrains Mono", monospace;
-  font-size: 11px;
 }
 
 .inline-output-section {

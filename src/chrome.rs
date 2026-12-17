@@ -95,16 +95,6 @@ pub fn top_hit_applies(mode: FilterMode, query: &str, in_submenu: bool, in_inlin
     mode == FilterMode::All && !query.trim().is_empty() && !in_submenu && !in_inline
 }
 
-pub fn footer_hints(has_results: bool, grid: bool) -> &'static str {
-    if !has_results {
-        "esc close"
-    } else if grid {
-        "enter open  tab filter  arrows move  esc close"
-    } else {
-        "enter open  tab filter  esc close"
-    }
-}
-
 pub fn horizontal_margin(offset_x: i64, window_width: i32, monitor_width: i32) -> Option<i32> {
     if offset_x == 0 {
         return None;
@@ -274,19 +264,6 @@ mod tests {
         ] {
             assert_eq!(top_hit_applies(mode, query, sub, inline), expected);
         }
-    }
-
-    #[test]
-    fn chrome_footer_hints_cases() {
-        assert_eq!(
-            footer_hints(true, false),
-            "enter open  tab filter  esc close"
-        );
-        assert_eq!(
-            footer_hints(true, true),
-            "enter open  tab filter  arrows move  esc close"
-        );
-        assert_eq!(footer_hints(false, false), "esc close");
     }
 
     #[test]

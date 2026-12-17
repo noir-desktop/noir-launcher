@@ -13,8 +13,8 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
     AccessibleTristate, Application, ApplicationWindow, Box as GtkBox, Button, CenterBox,
-    CssProvider, Entry, EventControllerFocus, EventControllerKey, FlowBox, Label, ListBox,
-    ListBoxRow, Orientation, PolicyType, ScrolledWindow, SelectionMode,
+    CssProvider, Entry, EventControllerFocus, EventControllerKey, Label, ListBox, ListBoxRow,
+    Orientation, PolicyType, ScrolledWindow, SelectionMode,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
@@ -785,7 +785,6 @@ fn build_window(
     ));
     let active_submenu: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let filter_mode: Rc<Cell<FilterMode>> = Rc::new(Cell::new(FilterMode::All));
-    let view_mode: Rc<Cell<ViewMode>> = Rc::new(Cell::new(ViewMode::List));
     let current_results: Rc<RefCell<Vec<SearchItem>>> = Rc::new(RefCell::new(Vec::new()));
     let row_meta: Rc<RefCell<Vec<RowMeta>>> = Rc::new(RefCell::new(Vec::new()));
     let inline_script: Rc<RefCell<Option<InlineScript>>> = Rc::new(RefCell::new(None));
@@ -868,17 +867,6 @@ fn build_window(
     results_panel.set_width_request(pill_w);
     results_panel.set_halign(gtk4::Align::Start);
 
-    let grid_chip = Button::new();
-    grid_chip.add_css_class("grid-chip");
-    grid_chip.set_focusable(false);
-    let grid_icon_box = CenterBox::new();
-    grid_icon_box.set_size_request(28, 28);
-    grid_icon_box.set_center_widget(Some(&glyph_image(
-        Glyph::LayoutGrid,
-        &cfg.theme.colors.muted,
-    )));
-    grid_chip.set_child(Some(&grid_icon_box));
-
     // Full output of an inline script, shown as one wrapped block above the copy row.
     let inline_output_label = Label::new(None);
     inline_output_label.add_css_class("inline-output");
@@ -915,28 +903,6 @@ fn build_window(
     scrolled.set_visible(false);
     results_panel.append(&scrolled);
 
-    let flow_box = FlowBox::builder()
-        .selection_mode(SelectionMode::Single)
-        .homogeneous(true)
-        .min_children_per_line(3)
-        .max_children_per_line(3)
-        .row_spacing(8)
-        .column_spacing(8)
-        .activate_on_single_click(false)
-        .build();
-    flow_box.add_css_class("grid-list");
-
-    let grid_scrolled = ScrolledWindow::builder()
-        .hscrollbar_policy(PolicyType::Never)
-        .vscrollbar_policy(PolicyType::Automatic)
-        .max_content_height(360)
-        .propagate_natural_height(true)
-        .child(&flow_box)
-        .build();
-    grid_scrolled.add_css_class("results-scroll");
-    grid_scrolled.set_visible(false);
-    results_panel.append(&grid_scrolled);
-
     let empty_state = GtkBox::new(Orientation::Horizontal, 8);
     empty_state.add_css_class("empty-state");
     empty_state.set_halign(gtk4::Align::Center);
@@ -951,16 +917,8 @@ fn build_window(
     empty_state.set_visible(false);
     results_panel.append(&empty_state);
 
-    let footer_row = GtkBox::new(Orientation::Horizontal, 8);
-    footer_row.add_css_class("panel-footer");
-    let footer_label = Label::new(Some(chrome::footer_hints(true, false)));
-    footer_label.add_css_class("launcher-footer");
-    footer_label.set_xalign(0.0);
-    footer_label.set_hexpand(true);
-    footer_row.append(&footer_label);
-    footer_row.append(&grid_chip);
-    results_panel.append(&footer_row);
     container.append(&results_panel);
+    sync_glass(&search_bar, &results_panel, config::glass_enabled());
 
     anim::install(&window, &container);
 
@@ -991,31 +949,6 @@ fn build_window(
         })
     };
     sync_chips(filter_mode.get());
-
-    let sync_grid_button = {
-        let grid_chip = grid_chip.clone();
-        let grid_icon_box = grid_icon_box.clone();
-        Rc::new(move |mode: ViewMode| {
-            let colors = &config::get().theme.colors;
-            match mode {
-                ViewMode::List => {
-                    grid_chip.remove_css_class("active");
-                    grid_icon_box.set_center_widget(Some(&glyph_image(
-                        Glyph::LayoutGrid,
-                        colors.muted.as_str(),
-                    )));
-                }
-                ViewMode::Grid => {
-                    grid_chip.add_css_class("active");
-                    grid_icon_box.set_center_widget(Some(&glyph_image(
-                        Glyph::LayoutGrid,
-                        colors.accent.as_str(),
-                    )));
-                }
-            }
-        })
-    };
-    sync_grid_button(view_mode.get());
 
     // Hides the inline output block and restores the normal list divider.
     let clear_inline_output: Rc<dyn Fn()> = {
@@ -1051,23 +984,16 @@ fn build_window(
     let show_panel_state = {
         let results_panel = results_panel.clone();
         let scrolled = scrolled.clone();
-        let grid_scrolled = grid_scrolled.clone();
         let empty_state = empty_state.clone();
         let empty_title = empty_title.clone();
         let inline_output_section = inline_output_section.clone();
-        let footer_label = footer_label.clone();
-        let grid_chip = grid_chip.clone();
         Rc::new(
             move |panel_visible: bool,
                   list_visible: bool,
-                  grid_visible: bool,
                   empty_query: Option<&str>,
-                  inline_visible: bool,
-                  has_results: bool,
-                  is_grid: bool| {
+                  inline_visible: bool| {
                 results_panel.set_visible(panel_visible);
                 scrolled.set_visible(list_visible);
-                grid_scrolled.set_visible(grid_visible);
                 if let Some(q) = empty_query {
                     let trimmed = q.trim();
                     if trimmed.is_empty() {
@@ -1080,8 +1006,6 @@ fn build_window(
                     empty_state.set_visible(false);
                 }
                 inline_output_section.set_visible(inline_visible);
-                footer_label.set_text(chrome::footer_hints(has_results, is_grid));
-                grid_chip.set_visible(has_results);
             },
         )
     };
@@ -1091,11 +1015,9 @@ fn build_window(
         let usage = Rc::clone(&usage);
         let active_submenu = Rc::clone(&active_submenu);
         let filter_mode = Rc::clone(&filter_mode);
-        let view_mode = Rc::clone(&view_mode);
         let current_results = Rc::clone(&current_results);
         let row_meta = Rc::clone(&row_meta);
         let list_box = list_box.clone();
-        let flow_box = flow_box.clone();
         let submenu_badge = submenu_badge.clone();
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
@@ -1116,7 +1038,7 @@ fn build_window(
                     clear_inline_output();
                     populate_list_grouped(&list_box, &[], &row_meta, false);
                     current_results.borrow_mut().clear();
-                    show_panel_state(false, false, false, None, false, false, false);
+                    show_panel_state(false, false, None, false);
                     return;
                 }
                 let path = inline.path.clone();
@@ -1151,20 +1073,12 @@ fn build_window(
                                     let items = vec![item];
                                     populate_list_grouped(&list_box, &items, &row_meta, false);
                                     *current_results.borrow_mut() = items;
-                                    show_panel_state(true, true, false, None, true, true, false);
+                                    show_panel_state(true, true, None, true);
                                 } else {
                                     clear_inline_output();
                                     populate_list_grouped(&list_box, &[], &row_meta, false);
                                     current_results.borrow_mut().clear();
-                                    show_panel_state(
-                                        true,
-                                        false,
-                                        false,
-                                        Some(&query),
-                                        false,
-                                        false,
-                                        false,
-                                    );
+                                    show_panel_state(true, false, Some(&query), false);
                                 }
                                 glib::ControlFlow::Break
                             }
@@ -1173,15 +1087,7 @@ fn build_window(
                                 clear_inline_output();
                                 populate_list_grouped(&list_box, &[], &row_meta, false);
                                 current_results.borrow_mut().clear();
-                                show_panel_state(
-                                    true,
-                                    false,
-                                    false,
-                                    Some(&query),
-                                    false,
-                                    false,
-                                    false,
-                                );
+                                show_panel_state(true, false, Some(&query), false);
                                 glib::ControlFlow::Break
                             }
                             Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
@@ -1218,7 +1124,6 @@ fn build_window(
                 ),
             };
             let has_results = !ranked.is_empty();
-            let is_grid = view_mode.get() == ViewMode::Grid;
             let top_hit = chrome::top_hit_applies(
                 filter_mode.get(),
                 query,
@@ -1228,20 +1133,13 @@ fn build_window(
 
             // Rows stay fully opaque on every rebuild: new results are usable
             // from the first result frame instead of fading in with a delay.
-            if is_grid {
-                populate_grid(&flow_box, &ranked);
-            } else {
-                populate_list_grouped(&list_box, &ranked, &row_meta, top_hit);
-            }
+            populate_list_grouped(&list_box, &ranked, &row_meta, top_hit);
             *current_results.borrow_mut() = ranked;
             show_panel_state(
                 true,
-                !is_grid && has_results,
-                is_grid && has_results,
+                has_results,
                 if has_results { None } else { Some(query) },
                 false,
-                has_results,
-                is_grid,
             );
         })
     };
@@ -1283,20 +1181,6 @@ fn build_window(
             let set_filter = set_filter.clone();
             button.connect_clicked(move |_| set_filter(mode));
         }
-    }
-
-    {
-        let view_mode = Rc::clone(&view_mode);
-        let sync_grid_button = Rc::clone(&sync_grid_button);
-        let refresh_list = Rc::clone(&refresh_list);
-        let entry = entry.clone();
-        grid_chip.connect_clicked(move |_| {
-            let next = view_mode.get().toggle();
-            view_mode.set(next);
-            sync_grid_button(next);
-            refresh_list(&entry.text(), false);
-            entry.grab_focus();
-        });
     }
 
     {
@@ -1354,32 +1238,21 @@ fn build_window(
         let current_results = Rc::clone(&current_results);
         let row_meta = Rc::clone(&row_meta);
         let active_submenu = Rc::clone(&active_submenu);
-        let view_mode = Rc::clone(&view_mode);
         let inline_script = Rc::clone(&inline_script);
         let inline_generation = Rc::clone(&inline_generation);
         let list_box = list_box.clone();
-        let flow_box = flow_box.clone();
         let entry = entry.clone();
         let window = window.downgrade();
         let refresh_hold = Rc::clone(&refresh_hold);
         let refresh_list = Rc::clone(&refresh_list);
 
         Rc::new(move || {
-            let item_idx = if view_mode.get() == ViewMode::Grid && inline_script.borrow().is_none()
-            {
-                flow_box
-                    .selected_children()
-                    .into_iter()
-                    .next()
-                    .map(|c| c.index() as usize)
-            } else {
-                list_box.selected_row().and_then(|r| {
-                    row_meta
-                        .borrow()
-                        .get(r.index() as usize)
-                        .and_then(|m| m.item_index)
-                })
-            };
+            let item_idx = list_box.selected_row().and_then(|r| {
+                row_meta
+                    .borrow()
+                    .get(r.index() as usize)
+                    .and_then(|m| m.item_index)
+            });
             let item = item_idx.and_then(|idx| current_results.borrow().get(idx).cloned());
             let Some(item) = item else {
                 return;
@@ -1433,37 +1306,24 @@ fn build_window(
         });
     }
 
-    {
-        let activate_selected = Rc::downgrade(&activate_selected);
-        flow_box.connect_child_activated(move |_, _| {
-            if let Some(activate_selected) = activate_selected.upgrade() {
-                activate_selected();
-            }
-        });
-    }
-
     let key_controller = EventControllerKey::new();
     key_controller.set_propagation_phase(gtk4::PropagationPhase::Capture);
     {
         let window = window.downgrade();
         let list_box = list_box.clone();
-        let flow_box = flow_box.clone();
         let entry = entry.clone();
         let active_submenu = Rc::clone(&active_submenu);
         let filter_mode = Rc::clone(&filter_mode);
-        let view_mode = Rc::clone(&view_mode);
         let sync_chips = Rc::clone(&sync_chips);
         let inline_script = Rc::clone(&inline_script);
         let exit_modes = Rc::clone(&exit_modes);
         let scrolled = scrolled.clone();
-        let grid_scrolled = grid_scrolled.clone();
         let refresh_hold = Rc::clone(&refresh_hold);
         let refresh_list = Rc::clone(&refresh_list);
         let activate_selected = Rc::clone(&activate_selected);
 
         key_controller.connect_key_pressed(move |_, key, _, mods| {
             let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
-            let is_grid = view_mode.get() == ViewMode::Grid && inline_script.borrow().is_none();
             match key {
                 gdk::Key::Escape => {
                     if active_submenu.borrow().is_some() || inline_script.borrow().is_some() {
@@ -1498,9 +1358,7 @@ fn build_window(
                     glib::Propagation::Stop
                 }
                 gdk::Key::Down => {
-                    if is_grid {
-                        move_grid_selection(&flow_box, &grid_scrolled, GRID_COLS);
-                    } else if inline_script.borrow().is_some() {
+                    if inline_script.borrow().is_some() {
                         if scrolled.is_visible() {
                             move_selection(&list_box, 1);
                         }
@@ -1512,25 +1370,11 @@ fn build_window(
                     glib::Propagation::Stop
                 }
                 gdk::Key::Up => {
-                    if is_grid {
-                        move_grid_selection(&flow_box, &grid_scrolled, -GRID_COLS);
-                    } else {
-                        move_selection(&list_box, -1);
-                    }
-                    glib::Propagation::Stop
-                }
-                gdk::Key::Left if is_grid && entry.text().is_empty() => {
-                    move_grid_selection(&flow_box, &grid_scrolled, -1);
-                    glib::Propagation::Stop
-                }
-                gdk::Key::Right if is_grid && entry.text().is_empty() => {
-                    move_grid_selection(&flow_box, &grid_scrolled, 1);
+                    move_selection(&list_box, -1);
                     glib::Propagation::Stop
                 }
                 gdk::Key::j | gdk::Key::n if ctrl => {
-                    if is_grid {
-                        move_grid_selection(&flow_box, &grid_scrolled, 1);
-                    } else if inline_script.borrow().is_some() {
+                    if inline_script.borrow().is_some() {
                         if scrolled.is_visible() {
                             move_selection(&list_box, 1);
                         }
@@ -1542,11 +1386,7 @@ fn build_window(
                     glib::Propagation::Stop
                 }
                 gdk::Key::k | gdk::Key::p if ctrl => {
-                    if is_grid {
-                        move_grid_selection(&flow_box, &grid_scrolled, -1);
-                    } else {
-                        move_selection(&list_box, -1);
-                    }
+                    move_selection(&list_box, -1);
                     glib::Propagation::Stop
                 }
                 _ => glib::Propagation::Proceed,
@@ -1670,109 +1510,6 @@ fn log_first_presentation(window: &ApplicationWindow) {
             }
         });
     });
-}
-
-const GRID_COLS: i32 = 3;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ViewMode {
-    List,
-    Grid,
-}
-
-impl ViewMode {
-    fn toggle(self) -> Self {
-        match self {
-            Self::List => Self::Grid,
-            Self::Grid => Self::List,
-        }
-    }
-}
-
-fn populate_grid(flow_box: &FlowBox, items: &[SearchItem]) {
-    while let Some(child) = flow_box.first_child() {
-        flow_box.remove(&child);
-    }
-    let colors = &config::get().theme.colors;
-    for item in items {
-        let tile = GtkBox::new(Orientation::Vertical, 6);
-        tile.set_halign(gtk4::Align::Fill);
-        tile.set_valign(gtk4::Align::Center);
-
-        let icon_slot = CenterBox::new();
-        icon_slot.set_size_request(48, 48);
-        icon_slot.set_halign(gtk4::Align::Center);
-        if let EntryKind::App { icon, .. } = &item.kind {
-            let image = app_icon(icon.as_deref(), &flow_box.display());
-            image.add_css_class("app-icon");
-            image.set_pixel_size(40);
-            icon_slot.set_center_widget(Some(&image));
-        } else if let EntryKind::Emoji { glyph } = &item.kind {
-            let label = Label::new(Some(glyph.as_str()));
-            label.add_css_class("emoji-glyph");
-            label.set_halign(gtk4::Align::Center);
-            icon_slot.set_center_widget(Some(&label));
-        } else if let Some(glyph) = glyph_for(&item.kind) {
-            let color = if matches!(item.kind, EntryKind::Calc { .. }) {
-                colors.accent.as_str()
-            } else {
-                colors.muted.as_str()
-            };
-            let image = glyph_image_sized(glyph, color, 40);
-            image.set_pixel_size(40);
-            icon_slot.set_center_widget(Some(&image));
-        }
-
-        let (title_text, subtitle_text) = match &item.kind {
-            EntryKind::Calc {
-                expression, result, ..
-            } => (result.as_str(), expression.as_str()),
-            _ => (item.title.as_str(), item.subtitle.as_str()),
-        };
-
-        let title = Label::new(Some(title_text));
-        title.set_halign(gtk4::Align::Center);
-        title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-        title.add_css_class("row-title");
-        tile.append(&icon_slot);
-        tile.append(&title);
-
-        if !subtitle_text.is_empty() {
-            let sub = Label::new(Some(subtitle_text));
-            sub.set_halign(gtk4::Align::Center);
-            sub.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-            sub.add_css_class("row-subtitle");
-            tile.append(&sub);
-        }
-
-        let child = gtk4::FlowBoxChild::new();
-        child.add_css_class("grid-item");
-        child.set_child(Some(&tile));
-        flow_box.insert(&child, -1);
-    }
-
-    if let Some(first) = flow_box.child_at_index(0) {
-        flow_box.select_child(&first);
-    }
-}
-
-fn move_grid_selection(flow_box: &FlowBox, grid_scrolled: &ScrolledWindow, delta: i32) {
-    let current = flow_box
-        .selected_children()
-        .into_iter()
-        .next()
-        .map(|c| c.index())
-        .unwrap_or(0);
-    let next = (current + delta).max(0);
-    if let Some(child) = flow_box.child_at_index(next) {
-        flow_box.select_child(&child);
-        if let Some(bounds) = child.compute_bounds(flow_box) {
-            grid_scrolled.vadjustment().clamp_page(
-                f64::from(bounds.y()),
-                f64::from(bounds.y() + bounds.height()),
-            );
-        }
-    }
 }
 
 struct RowMeta {

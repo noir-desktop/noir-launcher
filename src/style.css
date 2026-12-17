@@ -17,20 +17,24 @@ window {
   border: none;
   border-radius: {{radius_pill}};
   min-height: 54px;
-  padding: 0 20px;
+  padding: 0 10px 0 20px;
 }
 
 button.chrome-button {
   background: none;
-  background-color: {{surface}};
+  background-color: transparent;
   color: {{foreground}};
   border: none;
   outline: none;
   box-shadow: none;
   border-radius: {{radius_pill}};
-  min-width: 54px;
-  min-height: 54px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
+}
+
+button.chrome-button:hover {
+  background-color: alpha({{foreground}}, 0.08);
 }
 
 button.chrome-button.active {

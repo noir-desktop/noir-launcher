@@ -783,20 +783,24 @@ mod theme_tests {
   border: none;
   border-radius: 9999px;
   min-height: 54px;
-  padding: 0 20px;
+  padding: 0 10px 0 20px;
 }
 
 button.chrome-button {
   background: none;
-  background-color: #121214;
+  background-color: transparent;
   color: #F4F4F5;
   border: none;
   outline: none;
   box-shadow: none;
   border-radius: 9999px;
-  min-width: 54px;
-  min-height: 54px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
+}
+
+button.chrome-button:hover {
+  background-color: alpha(#F4F4F5, 0.08);
 }
 
 button.chrome-button.active {

@@ -778,38 +778,35 @@ fn build_window(
     search_bar.append(&search_icon);
     search_bar.append(&submenu_badge);
     search_bar.append(&entry);
-    search_row.append(&search_bar);
+
+    let buttons_box = GtkBox::new(Orientation::Horizontal, chrome::BUTTON_GAP as i32);
+    buttons_box.set_valign(gtk4::Align::Center);
 
     let chrome_buttons: Vec<(ChromeButton, Button, Glyph)> = ChromeButton::ALL
         .into_iter()
         .map(|kind| {
             let glyph = match kind {
                 ChromeButton::Apps => Glyph::LayoutGrid,
-                ChromeButton::Files => Glyph::FileText,
                 ChromeButton::Actions => Glyph::Zap,
-                ChromeButton::Clipboard => Glyph::Clipboard,
             };
             let button = Button::new();
             button.add_css_class("chrome-button");
             button.set_focusable(false);
+            button.set_valign(gtk4::Align::Center);
             button.set_size_request(chrome::BUTTON_SIZE as i32, chrome::BUTTON_SIZE as i32);
             button.update_property(&[Property::Label(kind.label())]);
-            if !kind.is_available() {
-                button.set_sensitive(false);
-            }
-            if let Some(hint) = kind.unavailable_hint() {
-                button.set_tooltip_text(Some(hint));
-                button.update_property(&[Property::Description(hint)]);
-            }
             button.set_child(Some(&glyph_image_sized(
                 glyph,
                 &cfg.theme.colors.foreground,
-                20,
+                18,
             )));
-            search_row.append(&button);
+            buttons_box.append(&button);
             (kind, button, glyph)
         })
         .collect();
+
+    search_bar.append(&buttons_box);
+    search_row.append(&search_bar);
 
     container.append(&search_row);
 
@@ -1229,10 +1226,9 @@ fn build_window(
             entry.grab_focus();
         };
         for (kind, button, _) in &chrome_buttons {
-            if let Some(mode) = kind.filter_mode() {
-                let set_filter = set_filter.clone();
-                button.connect_clicked(move |_| set_filter(mode));
-            }
+            let mode = kind.filter_mode();
+            let set_filter = set_filter.clone();
+            button.connect_clicked(move |_| set_filter(mode));
         }
     }
 

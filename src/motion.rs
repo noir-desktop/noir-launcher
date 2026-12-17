@@ -270,6 +270,45 @@ pub fn entry_opacity() -> f64 {
     1.0
 }
 
+/// Wall-clock bound for hiding the window after close starts. Frame callbacks
+/// can stall (slow renderer, throttled output); the deadline hides the surface
+/// on the main loop so the compositor backdrop recovers within budget.
+pub const CLOSE_DEADLINE_MS: u64 = 100;
+
+/// Pure close lifecycle: generations invalidate stale deadline callbacks so a
+/// reopen before the deadline can never hide the window late.
+#[derive(Debug, Default)]
+pub struct CloseGuard {
+    closing: bool,
+    generation: u64,
+}
+
+impl CloseGuard {
+    pub fn begin(&mut self) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.closing = true;
+        self.generation
+    }
+
+    pub fn cancel(&mut self) {
+        self.closing = false;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub fn finish(&mut self) {
+        self.closing = false;
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing
+    }
+
+    /// True only when the deadline callback still owns the current close.
+    pub fn deadline_fires(&self, generation: u64) -> bool {
+        self.closing && self.generation == generation
+    }
+}
+
 /// Milliseconds a row waits before it starts, by index. Rows past
 /// `CASCADE_MAX_ROWS` share the last delay. Zero speed means no delay.
 pub fn cascade_delay_ms(index: usize, speed: f64) -> f64 {
@@ -502,6 +541,28 @@ mod tests {
     #[test]
     fn entry_content_is_readable_from_the_first_frame() {
         assert_eq!(entry_opacity(), 1.0);
+    }
+
+    #[test]
+    fn close_deadline_only_fires_for_the_current_close() {
+        let mut guard = CloseGuard::default();
+        let first = guard.begin();
+        assert!(guard.deadline_fires(first));
+        // A reopen cancels the pending hide: the stale deadline is inert.
+        guard.cancel();
+        assert!(!guard.deadline_fires(first));
+        let second = guard.begin();
+        assert!(guard.deadline_fires(second));
+        assert!(!guard.deadline_fires(first));
+        // A normal spring finish also disarms the deadline.
+        guard.finish();
+        assert!(!guard.deadline_fires(second));
+        assert!(!guard.is_closing());
+    }
+
+    #[test]
+    fn close_deadline_bounds_slow_frames() {
+        assert_eq!(CLOSE_DEADLINE_MS, 100);
     }
 
     #[test]

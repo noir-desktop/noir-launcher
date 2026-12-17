@@ -1963,6 +1963,7 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
                 return;
             };
             let config = config::reload();
+            anim::hide_now_if_reduced(&window);
             load_css();
             let pill_w = config.window.width as i32;
             search_bar.set_width_request(pill_w);

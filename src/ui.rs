@@ -91,18 +91,6 @@ type ExitSlot = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 /// Shared handle that opens an inline script by title, filled once the window exists.
 type OpenInlineSlot = Rc<RefCell<Option<Rc<dyn Fn(&str) -> bool>>>>;
 
-/// Tints the pill and results panel translucent so the compositor can blur
-/// the backdrop behind them; with blur off both stay solid surface.
-fn sync_glass(search_bar: &GtkBox, results_panel: &GtkBox, blur: bool) {
-    for surface in [search_bar, results_panel] {
-        if blur {
-            surface.add_css_class("glass");
-        } else {
-            surface.remove_css_class("glass");
-        }
-    }
-}
-
 /// Rings the search pill amber while the entry holds keyboard focus, with the
 /// same `EventControllerFocus` pattern as the noir-lock password pill.
 fn track_entry_focus(entry: &Entry, search_bar: &GtkBox) {
@@ -693,7 +681,6 @@ pub fn run_dmenu(
             }
 
             track_entry_focus(&entry, &search_bar);
-            sync_glass(&search_bar, &results_panel, config::glass_enabled());
             {
                 let entry = entry.clone();
                 window.connect_show(move |_| {
@@ -918,7 +905,6 @@ fn build_window(
     results_panel.append(&empty_state);
 
     container.append(&results_panel);
-    sync_glass(&search_bar, &results_panel, config::glass_enabled());
 
     anim::install(&window, &container);
 
@@ -1425,7 +1411,6 @@ fn build_window(
         &entry,
         &scrolled,
     );
-    watch_shell_glass(&window, &search_bar, &results_panel);
 
     let reindex_pending = Rc::new(Cell::new(false));
     {
@@ -1760,7 +1745,6 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
             let config = config::reload();
             anim::hide_now_if_reduced(&window);
             load_css();
-            sync_glass(&search_bar, &results_panel, config::glass_enabled());
             let pill_w = config.window.width as i32;
             search_bar.set_width_request(pill_w);
             results_panel.set_width_request(pill_w);
@@ -1772,48 +1756,6 @@ fn watch_config<F: Fn(&str, bool) + 'static>(
             if window.is_visible() {
                 refresh_list(&entry.text(), scrolled.is_visible());
             }
-        });
-    });
-    // The monitor lives as long as the process: one resident window per daemon.
-    std::mem::forget(monitor);
-}
-
-/// Re-syncs the glass tint when noir-shell flips `bar.blur`: the launcher
-/// mirrors the shell, so a shell-side toggle applies without reopening.
-fn watch_shell_glass(window: &ApplicationWindow, search_bar: &GtkBox, results_panel: &GtkBox) {
-    let Some(path) = config::shell_config_path(
-        std::env::var_os("XDG_CONFIG_HOME")
-            .as_deref()
-            .map(Path::new),
-        std::env::var_os("HOME").as_deref().map(Path::new),
-    ) else {
-        return;
-    };
-    let Ok(monitor) = gio::File::for_path(&path)
-        .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
-    else {
-        return;
-    };
-    let pending = Rc::new(Cell::new(false));
-    let window = window.downgrade();
-    let search_bar = search_bar.clone();
-    let results_panel = results_panel.clone();
-    monitor.connect_changed(move |_, _, _, event| {
-        use gio::FileMonitorEvent::{ChangesDoneHint, Created, MovedIn, Renamed};
-        if !matches!(event, ChangesDoneHint | Created | MovedIn | Renamed) || pending.replace(true)
-        {
-            return;
-        }
-        let pending = Rc::clone(&pending);
-        let window = window.clone();
-        let search_bar = search_bar.clone();
-        let results_panel = results_panel.clone();
-        glib::timeout_add_local_once(Duration::from_millis(150), move || {
-            pending.set(false);
-            if window.upgrade().is_none() {
-                return;
-            }
-            sync_glass(&search_bar, &results_panel, config::glass_enabled());
         });
     });
     // The monitor lives as long as the process: one resident window per daemon.

@@ -105,13 +105,13 @@ The script file must be executable. By default the launcher reads `~/.dotfiles/b
 
 ### Configuration
 
-Optional file `$XDG_CONFIG_HOME/noir-launcher/config.json`, fallback `~/.config/noir-launcher/config.json`. A missing file means defaults with no setup. Type `settings` or `config` in the launcher to create `config.json` with defaults if missing and open it in `$VISUAL` or `$EDITOR` (inside the configured terminal), falling back to `xdg-open`. The running daemon watches the file and applies a save within a moment: theme, window width, top margin, `max_results`, `window.blur`, `terminal` and `script_dirs` (the app and script index rebuilds). `--dmenu` windows read the file when they start. Invalid JSON or an invalid value falls back to the default for that key and prints one warning line to stderr. Unknown keys are ignored. Every key is optional.
+Optional file `$XDG_CONFIG_HOME/noir-launcher/config.json`, fallback `~/.config/noir-launcher/config.json`. A missing file means defaults with no setup. Type `settings` or `config` in the launcher to create `config.json` with defaults if missing and open it in `$VISUAL` or `$EDITOR` (inside the configured terminal), falling back to `xdg-open`. The running daemon watches the file and applies a save within a moment: theme, window width, top margin, `max_results`, `terminal` and `script_dirs` (the app and script index rebuilds). `--dmenu` windows read the file when they start. Invalid JSON or an invalid value falls back to the default for that key and prints one warning line to stderr. Unknown keys are ignored. Every key is optional.
 
 Precedence is environment variable, then config, then default: `NOIR_LAUNCHER_SCRIPT_DIRS` and `TERMINAL` keep working and win over the file when set (an empty `TERMINAL` counts as unset).
 
 ```json
 {
-  "window": { "width": 640, "top_margin": 280, "max_results": 8, "blur": true },
+  "window": { "width": 640, "top_margin": 280, "max_results": 8 },
   "terminal": "ghostty",
   "script_dirs": ["~/.dotfiles/bin/utils"],
   "theme": {
@@ -132,7 +132,6 @@ Precedence is environment variable, then config, then default: `NOIR_LAUNCHER_SC
 | `window.top_margin` | `280` | `0` to `2000` |
 | `window.offset_x` | `0` | `-1000` to `1000`; horizontal shift in pixels from center (`0` keeps compositor centering) |
 | `window.max_results` | `8` | `1` to `20`; caps ranking only, the list still scrolls |
-| `window.blur` | `true` | Fallback translucency when no noir-shell config is found; the shell `bar.blur` switch wins whenever it is readable |
 | `terminal` | `"ghostty"` | One word of letters, digits, `.`, `_`, `/` or `-` |
 | `script_dirs` | The four default directories | Non-empty array of absolute or `~/` paths; `~` expands to `$HOME` |
 | `theme.colors.*` | Terminal Noir values above | `#RRGGBB` or `#RRGGBBAA` |
@@ -143,20 +142,9 @@ A full example lives in [`examples/config.json`](examples/config.json).
 
 The search pill gains an amber border while the input holds keyboard focus.
 
-### Backdrop blur (Umbriel)
+### Solid background
 
-Glass follows the noir-shell `bar.blur` switch: with shell blur on, the pill and the results panel turn translucent and Umbriel blurs the wallpaper behind them; with shell blur off, both stay solid (which pairs with a `dim_behind` layer rule). The launcher sets the layer namespace `noir-launcher`; add this rule to the Umbriel config so the blur applies when the shell has blur on:
-
-```toml
-[[layer_rule]]
-match.namespace = "^noir-launcher$"
-blur = true
-blur_ignore_alpha = 0.05
-blur_popups = false
-blur_optimized = false
-```
-
-`blur_ignore_alpha` must stay below `0.5`, or the 50% surfaces are skipped. Adjust it by eye for the wallpaper. `window.blur` only matters when no shell config is found (standalone setups): then `true` renders translucent and `false` solid. On compositors without blur (such as Niri), keep the shell blur off so both surfaces stay solid and no rule is needed.
+The search pill and the results panel are always solid `surface`: no translucency, on any compositor. The launcher sets the layer namespace `noir-launcher`; no Umbriel blur rule is needed for it. A stale `window.blur` key in `config.json` reads as an unknown key and is ignored.
 
 ## Development
 

@@ -316,11 +316,6 @@ pub fn close(window: &impl IsA<Widget>) {
     }
 }
 
-/// True while the exit spring runs and the window is still on screen.
-pub fn is_closing() -> bool {
-    with_motion(|motion| motion.guard.borrow().is_closing()).unwrap_or(false)
-}
-
 /// Hides at once when a config reload enables reduced motion mid-close.
 pub fn hide_now_if_reduced(window: &impl IsA<Widget>) {
     let reduced = window_speed() <= 0.0;

@@ -216,6 +216,19 @@ impl From<DesktopApp> for SearchItem {
     }
 }
 
+/// Current toggle state from mapped state only. An in-flight exit spring
+/// keeps the window mapped, so consulting `is_closing` here would flip a
+/// close toggle into a reopen: the window stays mapped without a map event,
+/// the compositor never returns keyboard focus, and Esc plus outside-click
+/// dismiss stop working on the unfocused window.
+fn toggle_target(is_visible: bool) -> Visibility {
+    if is_visible {
+        Visibility::Shown
+    } else {
+        Visibility::Hidden
+    }
+}
+
 /// What a command-line invocation asks the resident window to do.
 struct CommandRequest {
     background: bool,
@@ -348,12 +361,7 @@ pub fn run(start_time: Instant, initial_args: &[&str]) -> glib::ExitCode {
                 entry.set_position(-1);
             }
         } else {
-            let visibility = if window.is_visible() && !anim::is_closing() {
-                Visibility::Shown
-            } else {
-                Visibility::Hidden
-            };
-            match visibility.toggled() {
+            match toggle_target(window.is_visible()).toggled() {
                 Visibility::Shown => {
                     let cfg = config::get();
                     if let Some(app_win) = window.downcast_ref::<ApplicationWindow>() {
@@ -365,6 +373,9 @@ pub fn run(start_time: Instant, initial_args: &[&str]) -> glib::ExitCode {
                     }
                     window.present();
                     anim::reopen();
+                    if let Some(entry) = entry_slot.borrow().as_ref() {
+                        entry.grab_focus();
+                    }
                 }
                 Visibility::Hidden => anim::close(&window),
             }
@@ -2007,6 +2018,19 @@ mod tests {
         arguments.extend(flags.iter().map(OsString::from));
         let environ = environ.iter().map(OsString::from).collect::<Vec<_>>();
         inspect_command_line(&arguments, &environ)
+    }
+
+    #[test]
+    fn mapped_window_toggles_to_hidden_even_mid_close() {
+        // A double click starts a close that keeps the window mapped: the
+        // second toggle must still target hide, never reopen into a window
+        // that cannot regain compositor keyboard focus.
+        assert_eq!(toggle_target(true).toggled(), Visibility::Hidden);
+    }
+
+    #[test]
+    fn unmapped_window_toggles_to_shown() {
+        assert_eq!(toggle_target(false).toggled(), Visibility::Shown);
     }
 
     #[test]

@@ -263,6 +263,13 @@ pub fn scaled(config: SpringConfig, speed: f64) -> SpringConfig {
     }
 }
 
+/// Opacity of window content while the entry transform runs. Readability must
+/// not wait for the spring: the first presented frame already shows text at
+/// full contrast while offset and scale settle underneath.
+pub fn entry_opacity() -> f64 {
+    1.0
+}
+
 /// Milliseconds a row waits before it starts, by index. Rows past
 /// `CASCADE_MAX_ROWS` share the last delay. Zero speed means no delay.
 pub fn cascade_delay_ms(index: usize, speed: f64) -> f64 {
@@ -478,6 +485,23 @@ mod tests {
         let fast = scaled(base, 2.0);
         assert!((fast.zeta() - base.zeta()).abs() < 1e-9);
         assert!(fast.stiffness > base.stiffness);
+    }
+
+    #[test]
+    fn entry_spring_alone_is_not_readable_within_50ms() {
+        // Documents why readability is decoupled from the transform: the
+        // entry spring only reaches ~0.23 of its travel after 50 ms, so an
+        // opacity driven by spring progress could never meet the 50 ms
+        // readable-opening budget.
+        let cfg = SpringConfig::ENTRY;
+        let (x, _) = cfg.solve(-1.0, 0.0, 0.05);
+        let progress = 1.0 + x;
+        assert!(progress < 0.8, "spring progress at 50 ms: {progress}");
+    }
+
+    #[test]
+    fn entry_content_is_readable_from_the_first_frame() {
+        assert_eq!(entry_opacity(), 1.0);
     }
 
     #[test]

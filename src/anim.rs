@@ -98,10 +98,10 @@ impl MotionBin {
         bin
     }
 
-    fn set_progress(&self, progress: f64) {
+    fn set_progress(&self, progress: f64, opacity: f64) {
         let imp = self.imp();
         imp.offset.set(RISE_PX * (1.0 - progress));
-        imp.opacity.set(progress);
+        imp.opacity.set(opacity.clamp(0.0, 1.0));
         imp.scale.set(0.985 + 0.015 * progress);
         self.queue_draw();
     }
@@ -129,7 +129,15 @@ fn window_speed() -> f64 {
 
 impl Motion {
     fn apply(&self) {
-        self.bin.set_progress(self.spring.borrow().value());
+        let progress = self.spring.borrow().value();
+        // Entry keeps text at full contrast from the first frame; only the
+        // exit fade follows the spring so the backdrop can clear quickly.
+        let opacity = if self.closing.get() {
+            progress
+        } else {
+            motion::entry_opacity()
+        };
+        self.bin.set_progress(progress, opacity);
     }
 
     fn stop_tick(&self) {

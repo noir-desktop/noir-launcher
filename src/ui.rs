@@ -1011,7 +1011,7 @@ fn build_window(
         let clear_inline_output = Rc::clone(&clear_inline_output);
         let show_panel_state = Rc::clone(&show_panel_state);
 
-        Rc::new(move |query: &str, _force_show: bool| {
+        Rc::new(move |query: &str, force_show: bool| {
             if inline_script.borrow().is_none() {
                 clear_inline_output();
             }
@@ -1089,6 +1089,12 @@ fn build_window(
                 submenu_badge.set_visible(true);
             } else {
                 submenu_badge.set_visible(false);
+            }
+            if should_collapse_list(query, submenu.is_some(), force_show) {
+                populate_list_grouped(&list_box, &[], &row_meta, false);
+                current_results.borrow_mut().clear();
+                show_panel_state(false, false, None, false);
+                return;
             }
 
             let catalog = catalog.borrow();
@@ -1634,6 +1640,12 @@ fn populate_list_grouped(
     }
 }
 
+/// Whether an empty query keeps the results panel collapsed: top-level
+/// categories stay hidden until Down forces the list open.
+fn should_collapse_list(query: &str, in_submenu: bool, force_show: bool) -> bool {
+    query.trim().is_empty() && !in_submenu && !force_show
+}
+
 fn move_selection(list_box: &ListBox, delta: i32) {
     let step = delta.signum();
     if step == 0 {
@@ -1773,6 +1785,15 @@ mod tests {
         arguments.extend(flags.iter().map(OsString::from));
         let environ = environ.iter().map(OsString::from).collect::<Vec<_>>();
         inspect_command_line(&arguments, &environ)
+    }
+
+    #[test]
+    fn empty_query_stays_collapsed_until_down_forces_it_open() {
+        assert!(should_collapse_list("", false, false));
+        assert!(should_collapse_list("   ", false, false));
+        assert!(!should_collapse_list("", false, true));
+        assert!(!should_collapse_list("", true, false));
+        assert!(!should_collapse_list("term", false, false));
     }
 
     #[test]

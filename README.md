@@ -169,7 +169,7 @@ Packagers: a source tarball holds no git history, so let Cargo fetch the git dep
 ### QML migration performance
 
 Measure the development QML launcher with `sh scripts/bench-qml-open.sh`
-in a Wayland session. The first-frame median was 43 ms over 20 resident opens after provider integration.
+in a Wayland session. The first visible frame median was 44 ms over 20 resident opens after provider integration.
 The Rust launcher remains the installed entry point during the migration.
 
 

@@ -279,8 +279,8 @@ Scope {
         selected = 0;
         hadFocus = false;
         framePending = true;
-        opened = true;
         presented = true;
+        opened = true;
         closeTimer.stop();
         input.forceActiveFocus();
     }
@@ -475,7 +475,7 @@ Scope {
         Connections {
             target: window.contentItem.Window.window
             function onFrameSwapped() {
-                if (root.opened && root.framePending) {
+                if (root.opened && root.framePending && outerColumn.opacity > 0.05) {
                     root.framePending = false;
                     if (Quickshell.env("NOIR_LAUNCHER_LOG") === "1") console.log("visible " + Date.now());
                 }
@@ -487,14 +487,16 @@ Scope {
         }
 
         Column {
+            id: outerColumn
             width: parent.width
             y: root.opened ? 0 : root.motionDistance
-            opacity: root.opened ? 1 : 0
+            opacity: root.opened ? 1 : root.presented ? 0 : 0.15
             spacing: 8
             Behavior on y {
                 NumberAnimation { duration: root.opened ? root.motionDuration : Math.min(100, root.motionDuration); easing.type: Easing.OutCubic }
             }
             Behavior on opacity {
+                enabled: root.presented
                 NumberAnimation { duration: root.opened ? root.motionDuration : Math.min(100, root.motionDuration); easing.type: Easing.OutCubic }
             }
 
@@ -622,7 +624,6 @@ Scope {
                         spacing: 4
                         Text {
                             visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript && !root.pluginMode && !root.dmenuId && root.results.length > 0 && root.results[0].kind !== "plugin-result" && root.results[0].kind !== "plugin-error"
-                            height: visible ? implicitHeight + 6 : 0
                             text: "TOP HIT"
                             color: root.theme.mutedForeground
                             font.family: root.fonts.sans
@@ -639,7 +640,6 @@ Scope {
                                 Text {
                                     visible: !root.pluginMode && !!resultDelegate.modelData.group &&
                                         (resultDelegate.index === 0 || root.results[resultDelegate.index - 1].group !== resultDelegate.modelData.group)
-                                    height: visible ? implicitHeight + 4 : 0
                                     text: resultDelegate.modelData.group || ""
                                     color: root.theme.mutedForeground
                                     font.family: root.fonts.sans

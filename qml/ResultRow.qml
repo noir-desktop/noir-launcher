@@ -83,7 +83,7 @@ Rectangle {
             visible: root.selected
             Layout.preferredWidth: 14
             Layout.preferredHeight: 14
-            name: "corner-down-left"
+            name: "arrow-right"
             tint: root.onAccent
         }
     }

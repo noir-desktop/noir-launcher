@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Synthetic counter fixture for the plugin host.
+
+Keeps one integer in the file named by NOIR_COUNTER_STATE (or
+``count.txt`` next to this script). Answers ``refresh`` with the current
+count and ``increment`` after adding one. Used by the runner tests and
+the isolated-profile manual check.
+"""
+import json
+import os
+import sys
+
+
+def _state_path():
+    override = os.environ.get("NOIR_COUNTER_STATE")
+    if override:
+        return override
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "count.txt")
+
+
+def _load(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return int(handle.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def main():
+    try:
+        request = json.load(sys.stdin)
+    except (ValueError, UnicodeDecodeError):
+        print(json.dumps({"title": "Counter", "detail": "bad request"}))
+        return 0
+    action = request.get("action", "refresh") if isinstance(request, dict) else "refresh"
+    path = _state_path()
+    count = _load(path)
+    if action == "increment":
+        count += 1
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(str(count))
+    print(json.dumps({
+        "title": "Count %d" % count,
+        "detail": "synthetic counter fixture",
+        "actions": [{"id": "increment", "label": "Increment"}],
+    }))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

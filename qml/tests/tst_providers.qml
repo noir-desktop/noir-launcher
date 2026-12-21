@@ -1,0 +1,30 @@
+import QtQuick
+import QtTest
+import "../lib/providers.js" as Providers
+TestCase {
+    name: "Providers"
+    function test_enabled() {
+        var records = [
+            { id: "local.a", ok: true, surfaces: ["launcher"], name: "A", icon: "package" },
+            { id: "local.b", ok: true, surfaces: ["bar"], name: "B" },
+            { id: "local.c", ok: false, surfaces: ["launcher"], name: "C" }
+        ];
+        compare(Providers.enabled(records, { "local.a": true, "local.b": true, "local.c": true }).map(row => row.id), ["local.a"]);
+        compare(Providers.enabled(records, {}).length, 0);
+    }
+    function test_actions() {
+        var item = { id: "x", title: "Item", actions: [{ id: "first", label: "First" }, { id: "second", label: "Second", primary: true, destructive: true }] };
+        compare(Providers.action(item, false), "second");
+        compare(Providers.action(item, true), "second");
+        item.actions.pop();
+        compare(Providers.action(item, false), "first");
+        compare(Providers.action(item, true), null);
+    }
+    function test_rows() {
+        var plugin = { id: "local.a", name: "A", icon: "package" };
+        var rows = Providers.rows(plugin, { ok: true, items: [{ id: "x", title: "Result", actions: [{ id: "open", label: "Open" }] }] });
+        compare(rows[0].pluginId, plugin.id);
+        compare(rows[0].payload.id, "x");
+        compare(Providers.rows(plugin, { ok: false, error: "timed out" })[0].kind, "plugin-error");
+    }
+}

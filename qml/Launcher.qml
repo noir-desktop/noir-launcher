@@ -11,11 +11,81 @@ import "lib/exec.js" as Exec
 import "lib/calc.js" as Calc
 import "lib/scripts.js" as Scripts
 import "lib/emojis.js" as Emojis
+import "lib/providers.js" as Providers
 
 Scope {
     id: root
 
     property var shellTheme: null
+    property bool embedded: false
+    property var shellPluginHost: null
+    readonly property var providerHost: embedded ? shellPluginHost : standaloneHost
+    readonly property var launcherPlugins: providerHost ? providerHost.launcherPlugins : []
+    property string pluginMode: ""
+    property var providerResults: ({})
+    property int providerGeneration: 0
+    readonly property var providerRows: launcherPlugins.map(plugin => Providers.topLevel(plugin))
+
+    ProviderHost {
+        id: standaloneHost
+        active: !root.embedded
+        configDir: (Config.absolute(Quickshell.env("XDG_CONFIG_HOME")) ? Quickshell.env("XDG_CONFIG_HOME") : root.home + "/.config") + "/noir-shell"
+    }
+
+    function refreshProviders() {
+        providerGeneration++;
+        providerResults = {};
+        providerTimer.stop();
+        if (opened && (pluginMode || (mode === "All" && !category && !inlineScript && query.trim().length >= 2 && !query.startsWith(":"))))
+            providerTimer.restart();
+    }
+
+    onLauncherPluginsChanged: refreshProviders()
+    onPluginModeChanged: refreshProviders()
+    onModeChanged: refreshProviders()
+    onCategoryChanged: refreshProviders()
+
+    Timer {
+        id: providerTimer
+        interval: 150
+        onTriggered: {
+            if (!root.providerHost) return;
+            const generation = root.providerGeneration;
+            const plugins = root.pluginMode ? root.launcherPlugins.filter(plugin => plugin.id === root.pluginMode) : root.launcherPlugins;
+            for (const plugin of plugins) {
+                root.providerHost.queryLauncher(plugin.id, root.query, root.pluginMode ? root.config.window.max_results : 5, response => {
+                    if (generation !== root.providerGeneration || !root.opened) return;
+                    const next = Object.assign({}, root.providerResults);
+                    next[plugin.id] = Providers.rows(plugin, response);
+                    root.providerResults = next;
+                });
+            }
+        }
+    }
+
+    function openPlugin(id) {
+        if (!launcherPlugins.some(plugin => plugin.id === id)) return;
+        show();
+        pluginMode = id;
+        refreshProviders();
+    }
+
+    function activateProvider(item, destructive) {
+        const action = Providers.action(item.payload, destructive);
+        if (!action || !providerHost) return;
+        const generation = providerGeneration;
+        providerHost.activateLauncher(item.pluginId, item.payload.id, action, query, response => {
+            if (generation !== providerGeneration || !opened) return;
+            if (response.ok && response.close !== false) hide();
+            else if (response.ok) refreshProviders();
+            else {
+                const plugin = launcherPlugins.find(plugin => plugin.id === item.pluginId);
+                const next = Object.assign({}, providerResults);
+                next[item.pluginId] = Providers.rows(plugin, response);
+                providerResults = next;
+            }
+        });
+    }
     readonly property string home: Quickshell.env("HOME")
     readonly property string configDir: (Config.absolute(Quickshell.env("XDG_CONFIG_HOME")) ? Quickshell.env("XDG_CONFIG_HOME") : home + "/.config") + "/noir-launcher"
     readonly property string stateDir: (Config.absolute(Quickshell.env("XDG_STATE_HOME")) ? Quickshell.env("XDG_STATE_HOME") : home + "/.local/state") + "/noir-launcher"
@@ -57,21 +127,29 @@ Scope {
         id: "app:" + entry.execString, title: entry.name, subtitle: entry.genericName || entry.comment,
         keywords: Array.from(entry.keywords), icon: entry.icon, kind: "app", payload: entry
     })).sort((a, b) => a.title.localeCompare(b.title))
-    readonly property var catalog: categories.concat(scripts, [settingsItem], apps)
+    readonly property var catalog: categories.concat(providerRows, scripts, [settingsItem], apps)
     readonly property var results: buildResults()
 
     function buildResults() {
         const text = query.trim();
+        if (pluginMode) return providerResults[pluginMode] || [];
         if (inlineScript) return inlineOutput ? [{ id: "copy", kind: "copy", title: inlineOutput, payload: inlineOutput }] : [];
         if (text.startsWith(":")) return Emojis.search(text, config.window.max_results, usage);
         let items = catalog;
         if (category) items = category === "Apps" ? apps : scripts.filter(item => item.category.toLowerCase() === category.toLowerCase());
         else if (mode === "Applications") items = apps;
         else if (mode === "Scripts") items = scripts;
-        if (!text) return category || mode !== "All" ? items : browse ? categories : [];
+        if (!text) return category || mode !== "All" ? items : browse ? categories.concat(providerRows) : [];
         const calc = category ? null : Calc.evaluate(text);
         const ranked = Search.rank(text, items, config.window.max_results - (calc === null ? 0 : 1), usage);
-        return calc === null ? ranked : [{ id: "calc", kind: "calc", title: calc, subtitle: text, payload: calc }].concat(ranked);
+        let output = calc === null ? ranked : [{ id: "calc", kind: "calc", title: calc, subtitle: text, payload: calc }].concat(ranked);
+        if (mode === "All" && !category && text.length >= 2) {
+            for (const plugin of launcherPlugins) {
+                const group = providerResults[plugin.id];
+                if (group && group.length) output = output.concat(group.slice(0, 5));
+            }
+        }
+        return output;
     }
 
     function setMode(next) {
@@ -125,6 +203,7 @@ Scope {
         mode = "All";
         category = "";
         inlineScript = null;
+        pluginMode = "";
         inlineOutput = "";
         selected = 0;
         hadFocus = false;
@@ -137,6 +216,7 @@ Scope {
 
     function hide() {
         opened = false;
+        refreshProviders();
         if (motionDuration === 0) presented = false;
         else closeTimer.restart();
         inlineGeneration++;
@@ -153,6 +233,7 @@ Scope {
     }
 
     onQueryChanged: {
+        refreshProviders();
         if (!inlineScript) return;
         inlineOutput = "";
         inlineGeneration++;
@@ -194,6 +275,9 @@ Scope {
     function activate() {
         const item = results[selected];
         if (!item) return;
+        if (item.kind === "plugin") { openPlugin(item.payload); return; }
+        if (item.kind === "plugin-result") { activateProvider(item, false); return; }
+        if (item.kind === "plugin-error") return;
         if (item.kind === "submenu") {
             category = item.category;
             query = "";
@@ -271,6 +355,7 @@ Scope {
         function hide(): void { root.hide(); }
         function emoji(): void { root.show(); root.query = ":"; }
         function script(name: string): void { root.openScript(name); }
+        function openPlugin(id: string): void { root.openPlugin(id); }
         function status(): string { return root.opened ? "visible" : "hidden"; }
     }
 
@@ -356,13 +441,21 @@ Scope {
                     font.family: root.config.theme.fonts.sans
                     font.pixelSize: 18
                     text: root.query
+                    maximumLength: 200
                     Accessible.name: "Search applications"
                     onTextEdited: { root.query = text; root.selected = 0; }
                     Keys.onEscapePressed: root.hide()
                     Keys.onTabPressed: root.setMode(root.mode === "All" ? "Applications" : root.mode === "Applications" ? "Scripts" : "All")
                     Keys.onBackPressed: if (!root.query && root.category) { root.category = ""; root.selected = 0; }
                     Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Backspace && !root.query && root.category) {
+                        if (event.key === Qt.Key_Delete && root.results[root.selected] && root.results[root.selected].kind === "plugin-result") {
+                            root.activateProvider(root.results[root.selected], true);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Backspace && !root.query && root.pluginMode) {
+                            root.pluginMode = "";
+                            root.selected = 0;
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Backspace && !root.query && root.category) {
                             root.category = "";
                             root.selected = 0;
                             event.accepted = true;
@@ -418,7 +511,7 @@ Scope {
                         width: scrolling.width
                         spacing: 4
                         Text {
-                            visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript
+                            visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript && !root.pluginMode && root.results.length > 0 && root.results[0].kind !== "plugin-result" && root.results[0].kind !== "plugin-error"
                             height: visible ? implicitHeight + 6 : 0
                             text: "TOP HIT"
                             color: root.theme.mutedForeground
@@ -427,20 +520,35 @@ Scope {
                         }
                         Repeater {
                             model: root.results
-                            ResultRow {
+                            Column {
+                                id: resultDelegate
                                 required property var modelData
                                 required property int index
                                 width: resultsColumn.width
-                                theme: root.theme
-                                item: modelData
-                                fontFamily: root.config.theme.fonts.sans
-                                selected: root.selected === index
-                                onActivated: { root.selected = index; root.activate(); }
-                                onHovered: root.selected = index
-                                onSelectedChanged: if (selected) {
-                                    if (y < scrolling.contentY) scrolling.contentY = y;
-                                    else if (y + height > scrolling.contentY + scrolling.height)
-                                        scrolling.contentY = y + height - scrolling.height;
+                                spacing: 4
+                                Text {
+                                    visible: !root.pluginMode && !!resultDelegate.modelData.group &&
+                                        (resultDelegate.index === 0 || root.results[resultDelegate.index - 1].group !== resultDelegate.modelData.group)
+                                    height: visible ? implicitHeight + 4 : 0
+                                    text: resultDelegate.modelData.group || ""
+                                    color: root.theme.mutedForeground
+                                    font.family: root.config.theme.fonts.sans
+                                    font.pixelSize: 12
+                                    textFormat: Text.PlainText
+                                }
+                                ResultRow {
+                                    width: resultDelegate.width
+                                    theme: root.theme
+                                    item: resultDelegate.modelData
+                                    fontFamily: root.config.theme.fonts.sans
+                                    selected: root.selected === resultDelegate.index
+                                    onActivated: { root.selected = resultDelegate.index; root.activate(); }
+                                    onHovered: root.selected = resultDelegate.index
+                                    onSelectedChanged: if (selected) {
+                                        if (resultDelegate.y < scrolling.contentY) scrolling.contentY = resultDelegate.y;
+                                        else if (resultDelegate.y + resultDelegate.height > scrolling.contentY + scrolling.height)
+                                            scrolling.contentY = resultDelegate.y + resultDelegate.height - scrolling.height;
+                                    }
                                 }
                             }
                         }

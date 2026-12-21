@@ -16,6 +16,20 @@
 
 /// Pixels a surface travels while it enters.
 pub const RISE_PX: f64 = noir_ui::tokens::motion::RISE_DISTANCE;
+/// Space above the content for the small entry spring overshoot.
+pub const MOTION_TOP_PADDING: i32 = 1;
+
+/// Space below the content for the full upward travel.
+pub fn motion_bottom_padding() -> i32 {
+    RISE_PX.ceil() as i32
+}
+
+pub fn window_transform(progress: f64) -> (f64, f64) {
+    let offset = (RISE_PX * (1.0 - progress)).clamp(-f64::from(MOTION_TOP_PADDING), RISE_PX);
+    let scale = 0.985 + 0.015 * progress.clamp(0.0, 1.0);
+    (offset, scale)
+}
+
 /// Longest frame step the solver accepts, so a hitch slows motion down
 /// instead of skipping it.
 pub const MAX_DT: f64 = 1.0 / 40.0;
@@ -319,6 +333,29 @@ mod tests {
         for _ in 0..steps {
             spring.step(DT);
         }
+    }
+
+    #[test]
+    fn window_motion_stays_inside_reserved_space() {
+        for height in [54.0, 442.0] {
+            let top = f64::from(MOTION_TOP_PADDING);
+            let bottom = f64::from(motion_bottom_padding());
+            let center = (top + height + bottom) / 2.0;
+            for step in -10..=110 {
+                let progress = f64::from(step) / 100.0;
+                let (offset, scale) = window_transform(progress);
+                let first = center + (top - center) * scale + offset;
+                let last = center + (top + height - center) * scale + offset;
+                assert!(first >= -1e-9, "top clipped at {progress}");
+                assert!(
+                    last <= top + height + bottom + 1e-9,
+                    "bottom clipped at {progress}"
+                );
+                assert!(scale <= 1.0, "horizontal edges clipped at {progress}");
+            }
+        }
+        assert_eq!(window_transform(1.0), (0.0, 1.0));
+        assert_eq!(window_transform(0.0), (RISE_PX, 0.985));
     }
 
     #[test]

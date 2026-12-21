@@ -15,7 +15,7 @@ use gtk4::{ApplicationWindow, TickCallbackId, Widget};
 
 use crate::config;
 use crate::motion::{
-    self, CloseGuard, FrameClock, Spring, SpringConfig, Surface, CLOSE_DEADLINE_MS, RISE_PX,
+    self, CloseGuard, FrameClock, Spring, SpringConfig, Surface, CLOSE_DEADLINE_MS,
 };
 use std::time::Duration;
 
@@ -95,6 +95,9 @@ impl MotionBin {
         let bin: MotionBin = glib::Object::new();
         bin.imp().opacity.set(0.0);
         bin.imp().scale.set(0.985);
+        // The window surface must contain the translated snapshot at every frame.
+        child.set_margin_top(motion::MOTION_TOP_PADDING);
+        child.set_margin_bottom(motion::motion_bottom_padding());
         child.set_parent(&bin);
         *bin.imp().child.borrow_mut() = Some(child.clone().upcast());
         bin
@@ -102,9 +105,10 @@ impl MotionBin {
 
     fn set_progress(&self, progress: f64, opacity: f64) {
         let imp = self.imp();
-        imp.offset.set(RISE_PX * (1.0 - progress));
+        let (offset, scale) = motion::window_transform(progress);
+        imp.offset.set(offset);
         imp.opacity.set(opacity.clamp(0.0, 1.0));
-        imp.scale.set(0.985 + 0.015 * progress);
+        imp.scale.set(scale);
         self.queue_draw();
     }
 }

@@ -1,0 +1,17 @@
+#!/bin/sh
+# NUL-delimited path and header pairs preserve spaces and line breaks.
+set -eu
+for directory do
+    root=$(realpath -e -- "$directory" 2>/dev/null) || continue
+    [ -d "$root" ] || continue
+    find -L "$root" -mindepth 1 -maxdepth 2 -type f -executable -exec sh -c '
+        root=$1
+        shift
+        for path do
+            resolved=$(realpath -e -- "$path") || continue
+            case "$resolved" in "$root"/*) ;; *) continue ;; esac
+            header=$(head -n 40 -- "$resolved")
+            printf "%s\0%s\0" "$resolved" "$header"
+        done
+    ' sh "$root" {} +
+done

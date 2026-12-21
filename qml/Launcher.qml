@@ -8,6 +8,8 @@ import "lib/config.js" as Config
 import "lib/search.js" as Search
 import "lib/usage.js" as Usage
 import "lib/exec.js" as Exec
+import "lib/calc.js" as Calc
+import "lib/scripts.js" as Scripts
 
 Scope {
     id: root
@@ -31,23 +33,85 @@ Scope {
     property bool hadFocus: false
     property int selected: 0
     property string query: ""
-    readonly property var catalog: DesktopEntries.applications.values.filter(entry => !entry.noDisplay && entry.command.length).map(entry => ({
+    property string mode: "All"
+    property string category: ""
+    property var scripts: []
+    readonly property var categories: [
+        { title: "Apps", subtitle: "Installed applications" },
+        { title: "Scripts", subtitle: "Scripts from ~/.dotfiles" },
+        { title: "Install", subtitle: "Install programs and packages" },
+        { title: "System", subtitle: "Maintenance, backup and cleanup" }
+    ].map(item => ({ id: "submenu:" + item.title, kind: "submenu", title: item.title,
+        subtitle: item.subtitle, category: item.title, keywords: [item.title.toLowerCase(), "menu"], icon: "folder" }))
+    readonly property var apps: DesktopEntries.applications.values.filter(entry => !entry.noDisplay && entry.command.length).map(entry => ({
         id: "app:" + entry.execString, title: entry.name, subtitle: entry.genericName || entry.comment,
         keywords: Array.from(entry.keywords), icon: entry.icon, kind: "app", payload: entry
     })).sort((a, b) => a.title.localeCompare(b.title))
-    readonly property var results: query.trim() || browse ? Search.rank(query, catalog, config.window.max_results, usage) : []
+    readonly property var catalog: categories.concat(scripts, apps)
+    readonly property var results: buildResults()
+
+    function buildResults() {
+        const text = query.trim();
+        let items = catalog;
+        if (category) items = category === "Apps" ? apps : scripts.filter(item => item.category.toLowerCase() === category.toLowerCase());
+        else if (mode === "Applications") items = apps;
+        else if (mode === "Scripts") items = scripts;
+        if (!text) return category || mode !== "All" ? items : browse ? categories : [];
+        const calc = category ? null : Calc.evaluate(text);
+        const ranked = Search.rank(text, items, config.window.max_results - (calc === null ? 0 : 1), usage);
+        return calc === null ? ranked : [{ id: "calc", kind: "calc", title: calc, subtitle: text, payload: calc }].concat(ranked);
+    }
+
+    function setMode(next) {
+        mode = next === mode ? "All" : next;
+        category = "";
+        browse = false;
+        selected = 0;
+        input.forceActiveFocus();
+    }
+
+    function scanScripts() {
+        if (scanner.running) scanner.running = false;
+        scanner.command = ["sh", localPath("scripts/scan-scripts")].concat(config.script_dirs);
+        scanner.running = true;
+    }
+
+    function localPath(path) {
+        return decodeURIComponent(Qt.resolvedUrl(path).toString().replace(/^file:\/\//, ""));
+    }
+
+    Process {
+        id: scanner
+        stdout: StdioCollector { id: scanOutput }
+        onExited: code => {
+            if (code !== 0) return;
+            const fields = scanOutput.text.split("\0");
+            let items = [];
+            for (let i = 0; i + 1 < fields.length; i += 2) {
+                const script = Scripts.parse(fields[i], fields[i + 1]);
+                if (script) items.push({ id: "script:" + script.path, kind: "script", title: script.title,
+                    subtitle: script.description, category: script.category, keywords: script.keywords,
+                    icon: "terminal", payload: script });
+            }
+            root.scripts = items.sort((a, b) => a.title.localeCompare(b.title));
+        }
+    }
 
     function reloadConfig() {
         const parsed = Config.parse(configFile.text(), home, {
             TERMINAL: Quickshell.env("TERMINAL"), NOIR_LAUNCHER_SCRIPT_DIRS: Quickshell.env("NOIR_LAUNCHER_SCRIPT_DIRS")
         }, defaultTheme);
+        const changed = JSON.stringify(config.script_dirs) !== JSON.stringify(parsed.value.script_dirs);
         config = parsed.value;
+        if (changed || !scripts.length) scanScripts();
         for (const warning of parsed.warnings) console.warn("noir-launcher: " + warning);
     }
 
     function show() {
         query = "";
         browse = false;
+        mode = "All";
+        category = "";
         selected = 0;
         hadFocus = false;
         opened = true;
@@ -59,9 +123,23 @@ Scope {
     function activate() {
         const item = results[selected];
         if (!item) return;
-        const command = Exec.appCommand(item.payload, config.terminal);
+        if (item.kind === "submenu") {
+            category = item.category;
+            query = "";
+            selected = 0;
+            return;
+        }
+        if (item.kind === "calc") {
+            Quickshell.execDetached(["wl-copy", "--", item.payload]);
+            hide();
+            return;
+        }
+        let command = item.kind === "script"
+            ? ["setsid", "sh", localPath("scripts/run-script"), item.payload.path].concat(config.script_dirs)
+            : Exec.appCommand(item.payload, config.terminal);
+        if (item.kind === "script" && item.payload.terminal) command = ["setsid", config.terminal, "-e"].concat(command.slice(1));
         if (!command.length) return;
-        Quickshell.execDetached({ command: command, workingDirectory: item.payload.workingDirectory });
+        Quickshell.execDetached({ command: command, workingDirectory: item.payload.workingDirectory || "" });
         Usage.record(usage, item.id);
         usage = Object.assign({}, usage);
         usageWriter.createObject(root, { key: item.id }).running = true;
@@ -72,7 +150,7 @@ Scope {
         id: usageWriter
         Process {
             required property string key
-            command: ["python3", Qt.resolvedUrl("scripts/record-usage.py").toString().replace(/^file:\/\//, ""), root.stateDir + "/usage.tsv", key]
+            command: ["python3", root.localPath("scripts/record-usage.py"), root.stateDir + "/usage.tsv", key]
             onExited: destroy()
         }
     }
@@ -147,8 +225,13 @@ Scope {
             anchors.fill: parent
             spacing: 8
 
-            Rectangle {
+            Row {
                 width: parent.width
+                height: 54
+                spacing: 8
+
+                Rectangle {
+                width: parent.width - 4 * 54 - 4 * parent.spacing
                 height: 54
                 radius: 27
                 color: root.theme.background
@@ -169,6 +252,15 @@ Scope {
                     Accessible.name: "Search applications"
                     onTextEdited: { root.query = text; root.selected = 0; }
                     Keys.onEscapePressed: root.hide()
+                    Keys.onTabPressed: root.setMode(root.mode === "All" ? "Applications" : root.mode === "Applications" ? "Scripts" : "All")
+                    Keys.onBackPressed: if (!root.query && root.category) { root.category = ""; root.selected = 0; }
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Backspace && !root.query && root.category) {
+                            root.category = "";
+                            root.selected = 0;
+                            event.accepted = true;
+                        }
+                    }
                     Keys.onDownPressed: {
                         if (!root.browse && !root.query) root.browse = true;
                         else root.selected = Math.min(root.results.length - 1, root.selected + 1);
@@ -176,6 +268,37 @@ Scope {
                     Keys.onUpPressed: root.selected = Math.max(0, root.selected - 1)
                     Keys.onReturnPressed: root.activate()
                     Keys.onEnterPressed: root.activate()
+                }
+                }
+
+                Repeater {
+                    model: [
+                        { name: "Applications", icon: "layout-grid", available: true },
+                        { name: "Files", icon: "folder", available: false },
+                        { name: "Scripts", icon: "terminal", available: true },
+                        { name: "Clipboard", icon: "clipboard", available: false }
+                    ]
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: 54
+                        height: 54
+                        radius: 27
+                        opacity: modelData.available ? 1 : 0.35
+                        color: root.mode === modelData.name ? root.theme.elevated : root.theme.background
+                        border.color: root.mode === modelData.name ? root.theme.primary : root.theme.border
+                        Accessible.name: modelData.name
+                        Accessible.role: Accessible.Button
+                        Accessible.ignored: !modelData.available
+                        NoirUi.Icon {
+                            anchors.centerIn: parent
+                            width: 22
+                            height: 22
+                            name: parent.modelData.icon
+                            tint: root.theme.foreground
+                        }
+                        TapHandler { enabled: modelData.available; onTapped: root.setMode(modelData.name) }
+                        HoverHandler { enabled: modelData.available; cursorShape: Qt.PointingHandCursor }
+                    }
                 }
             }
 
@@ -188,13 +311,23 @@ Scope {
                         required property var modelData
                         required property int index
                         width: resultsColumn.width
-                        height: 42
+                        height: 42 + (index === 0 && root.mode === "All" && root.query.trim() ? 16 : 0)
                         radius: root.config.theme.radius
                         color: root.selected === index ? root.theme.elevated : root.theme.surface
                         Accessible.name: modelData.title
                         Accessible.role: Accessible.Button
                         Text {
+                            visible: index === 0 && root.mode === "All" && root.query.trim() !== ""
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.leftMargin: 16
+                            color: root.theme.mutedForeground
+                            font.pixelSize: 11
+                            text: "TOP HIT"
+                        }
+                        Text {
                             anchors.fill: parent
+                            anchors.topMargin: index === 0 && root.mode === "All" && root.query.trim() ? 16 : 0
                             anchors.leftMargin: 16
                             anchors.rightMargin: 16
                             verticalAlignment: Text.AlignVCenter

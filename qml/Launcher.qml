@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -95,6 +96,8 @@ Scope {
     property var providerResults: ({})
     property int providerGeneration: 0
     readonly property var providerRows: launcherPlugins.map(plugin => Providers.topLevel(plugin))
+    readonly property var visibleChips: dmenuId ? [] : Providers.chips(launcherPlugins)
+    readonly property string activeChip: pluginMode === "local.clipboard" ? "Clipboard" : pluginMode ? "All" : mode
 
     ProviderHost {
         id: standaloneHost
@@ -110,7 +113,13 @@ Scope {
             providerTimer.restart();
     }
 
-    onLauncherPluginsChanged: refreshProviders()
+    onLauncherPluginsChanged: {
+        if (pluginMode && !launcherPlugins.some(plugin => plugin.id === pluginMode)) {
+            pluginMode = "";
+            selected = 0;
+        }
+        refreshProviders();
+    }
     onPluginModeChanged: refreshProviders()
     onModeChanged: refreshProviders()
     onCategoryChanged: refreshProviders()
@@ -199,7 +208,22 @@ Scope {
         keywords: Array.from(entry.keywords), icon: entry.icon, kind: "app", payload: entry
     })).sort((a, b) => a.title.localeCompare(b.title))
     readonly property var catalog: categories.concat(providerRows, scripts, [settingsItem], apps)
-    readonly property var results: buildResults()
+    readonly property bool topHit: mode === "All" && query.trim() !== "" && !category && !inlineScript && !pluginMode && !dmenuId
+    readonly property var resultPresentation: Results.group(buildResults(), topHit, !!dmenuId || !!pluginMode)
+    readonly property var results: resultPresentation.items
+    readonly property bool showEmptyResults: !dmenuId && !results.length &&
+        (inlineScript ? !!query.trim() && !inlineTimer.running && !inlineProcess.running :
+            pluginMode ? providerResults[pluginMode] !== undefined : mode !== "All" || !!category || browse || query.trim() !== "")
+    readonly property bool panelVisible: results.length > 0 || showEmptyResults
+    readonly property string searchBadge: {
+        if (dmenuId) return dmenuOptions.prompt || "";
+        if (inlineScript) return inlineScript.title;
+        if (pluginMode) {
+            const plugin = launcherPlugins.find(item => item.id === pluginMode);
+            return plugin ? plugin.name : "";
+        }
+        return category;
+    }
     onResultsChanged: selected = Math.max(0, Math.min(selected, results.length - 1))
 
     function buildResults() {
@@ -208,7 +232,10 @@ Scope {
             id: "dmenu:" + index, kind: "dmenu", title: entry.text, icon: entry.icon, payload: entry
         }));
         if (pluginMode) return providerResults[pluginMode] || [];
-        if (inlineScript) return inlineOutput ? [{ id: "copy", kind: "copy", title: inlineOutput, payload: inlineOutput }] : [];
+        if (inlineScript) {
+            const copy = Results.copyItem(inlineOutput);
+            return copy ? [copy] : [];
+        }
         if (text.startsWith(":")) return Emojis.search(text, config.window.max_results, usage);
         let output = Results.build(mode, query, {
             catalog: catalog, apps: apps, scripts: scripts, categories: categories, providers: providerRows
@@ -223,7 +250,17 @@ Scope {
     }
 
     function setMode(next) {
-        mode = next === mode ? "All" : next;
+        const selection = Providers.chipSelection(visibleChips, activeChip, next);
+        if (!selection) return;
+        if (inlineScript) {
+            inlineGeneration++;
+            inlineTimer.stop();
+            inlineProcess.running = false;
+            inlineScript = null;
+            inlineOutput = "";
+        }
+        mode = selection.mode;
+        pluginMode = selection.pluginMode;
         category = "";
         browse = false;
         selected = 0;
@@ -464,7 +501,7 @@ Scope {
         margins.left: Math.max(0, root.config.window.offset_x * 2)
         margins.right: Math.max(0, -root.config.window.offset_x * 2)
         implicitWidth: root.config.window.width
-        implicitHeight: 54 + root.motionDistance + (root.results.length ? 8 + resultPanel.height : 0)
+        implicitHeight: 54 + root.motionDistance + (root.panelVisible ? 12 + resultPanel.height : 0)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -491,7 +528,7 @@ Scope {
             width: parent.width
             y: root.opened ? 0 : root.motionDistance
             opacity: root.opened ? 1 : root.presented ? 0 : 0.15
-            spacing: 8
+            spacing: 12
             Behavior on y {
                 NumberAnimation { duration: root.opened ? root.motionDuration : Math.min(100, root.motionDuration); easing.type: Easing.OutCubic }
             }
@@ -500,167 +537,270 @@ Scope {
                 NumberAnimation { duration: root.opened ? root.motionDuration : Math.min(100, root.motionDuration); easing.type: Easing.OutCubic }
             }
 
-            Row {
+            Rectangle {
+                id: searchBar
                 width: parent.width
                 height: 54
-                spacing: 8
-
-                Rectangle {
-                width: root.dmenuId ? parent.width : parent.width - 4 * 54 - 4 * parent.spacing
-                height: 54
-                radius: 27
-                color: root.theme.background
+                radius: NoirUi.Tokens.radiusPill
+                color: root.theme.surface
                 border.color: root.theme.primary
-                border.width: 1
+                border.width: input.activeFocus && input.Window.window && input.Window.window.active ? 1 : 0
 
-                Text {
-                    id: promptBadge
-                    anchors.left: parent.left
-                    anchors.leftMargin: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !!root.dmenuId && typeof root.dmenuOptions.prompt === "string" && root.dmenuOptions.prompt !== ""
-                    width: visible ? Math.min(implicitWidth, parent.width * 0.35) : 0
-                    color: root.theme.primary
-                    font.family: root.fonts.sans
-                    font.pixelSize: 14
-                    text: visible ? root.dmenuOptions.prompt : ""
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                }
-                Text {
-                    anchors.left: input.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: input.right
-                    visible: input.text.length === 0
-                    text: root.dmenuId ? (root.dmenuOptions.placeholder || "Search") : (root.inlineScript ? root.inlineScript.title : "Search applications and scripts")
-                    color: root.theme.mutedForeground
-                    font.family: root.fonts.sans
-                    font.pixelSize: 16
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                }
-                TextInput {
-                    id: input
+                RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: promptBadge.visible ? promptBadge.width + 32 : 20
-                    anchors.rightMargin: 20
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: root.theme.foreground
-                    selectionColor: root.theme.primary
-                    font.family: root.fonts.sans
-                    font.pixelSize: 18
-                    text: root.query
-                    maximumLength: root.dmenuId ? 32768 : 200
-                    Accessible.name: root.dmenuId ? (root.dmenuOptions.placeholder || root.dmenuOptions.prompt || "Search candidates") : "Search applications"
-                    onTextEdited: { root.query = text; root.selected = 0; }
-                    Keys.onEscapePressed: root.hide()
-                    Keys.onTabPressed: root.setMode(root.mode === "All" ? "Applications" : root.mode === "Applications" ? "Scripts" : "All")
-                    Keys.onBackPressed: if (!root.query && root.category) { root.category = ""; root.selected = 0; }
-                    Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Delete && root.dmenuId) {
-                            root.deleteDmenu();
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Delete && root.results[root.selected] && root.results[root.selected].kind === "plugin-result") {
-                            root.activateProvider(root.results[root.selected], true);
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Backspace && !root.query && root.pluginMode) {
-                            root.pluginMode = "";
-                            root.selected = 0;
-                            event.accepted = true;
-                        } else if (event.key === Qt.Key_Backspace && !root.query && root.category) {
-                            root.category = "";
-                            root.selected = 0;
-                            event.accepted = true;
+                    anchors.leftMargin: 20
+                    anchors.rightMargin: 10
+                    spacing: 12
+
+                    NoirUi.Icon {
+                        Layout.preferredWidth: 20
+                        Layout.preferredHeight: 20
+                        name: "search"
+                        tint: root.theme.mutedForeground
+                    }
+
+                    Rectangle {
+                        visible: root.searchBadge !== ""
+                        Layout.preferredWidth: Math.min(badgeLabel.implicitWidth + 16, searchBar.width * 0.25)
+                        Layout.preferredHeight: badgeLabel.implicitHeight + 4
+                        radius: Math.max(0, (root.embedded ? 8 : root.config.theme.radius) - 2)
+                        color: Qt.alpha(root.theme.primary, 0.15)
+                        Text {
+                            id: badgeLabel
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            verticalAlignment: Text.AlignVCenter
+                            text: root.searchBadge
+                            color: root.theme.primary
+                            font.family: root.fonts.sans
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
                         }
                     }
-                    Keys.onDownPressed: {
-                        if (!root.browse && !root.query) root.browse = true;
-                        else root.selected = Math.min(root.results.length - 1, root.selected + 1);
-                    }
-                    Keys.onUpPressed: root.selected = Math.max(0, root.selected - 1)
-                    Keys.onReturnPressed: root.activate()
-                    Keys.onEnterPressed: root.activate()
-                }
-                }
 
-                Repeater {
-                    model: root.dmenuId ? [] : [
-                        { name: "Applications", icon: "layout-grid", available: true },
-                        { name: "Files", icon: "folder", available: false },
-                        { name: "Scripts", icon: "terminal", available: true },
-                        { name: "Clipboard", icon: "clipboard", available: false }
-                    ]
-                    delegate: Chip {
-                        required property var modelData
-                        theme: root.theme
-                        text: modelData.name
-                        iconName: modelData.icon
-                        enabled: modelData.available
-                        selected: root.mode === modelData.name
-                        onClicked: root.setMode(modelData.name)
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Text {
+                            anchors.left: input.left
+                            anchors.leftMargin: 0
+                            anchors.right: input.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: input.text.length === 0
+                            text: root.dmenuId ? (root.dmenuOptions.placeholder || "Search") : root.pluginMode === "local.clipboard" ? "Search clipboard history" : (root.inlineScript ? "Type text" : "Search applications or calculate…")
+                            color: root.theme.mutedForeground
+                            font.family: root.fonts.sans
+                            font.pixelSize: 16
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+                        TextInput {
+                            id: input
+                            anchors.fill: parent
+                            anchors.leftMargin: 0
+                            anchors.rightMargin: 4
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: root.theme.foreground
+                            selectionColor: root.theme.primary
+                            selectedTextColor: root.theme.background
+                            font.family: root.fonts.sans
+                            font.pixelSize: 16
+                            font.weight: Font.Normal
+                            text: root.query
+                            maximumLength: root.dmenuId ? 32768 : 200
+                            Accessible.name: root.dmenuId ? (root.dmenuOptions.placeholder || root.dmenuOptions.prompt || "Search candidates") : root.pluginMode === "local.clipboard" ? "Search clipboard history" : "Search applications"
+                            onTextEdited: { root.query = text; root.selected = 0; }
+                            Keys.onEscapePressed: root.hide()
+                            Keys.onTabPressed: if (!root.dmenuId) root.setMode(Providers.nextChip(root.visibleChips, root.activeChip))
+                            Keys.onBacktabPressed: if (!root.dmenuId) {
+                                const modes = ["All"].concat(root.visibleChips.map(chip => chip.name));
+                                root.setMode(modes[(modes.indexOf(root.activeChip) + modes.length - 1) % modes.length]);
+                            }
+                            Keys.onBackPressed: if (!root.query && root.category) { root.category = ""; root.selected = 0; }
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Delete && root.dmenuId) {
+                                    root.deleteDmenu();
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Delete && root.results[root.selected] && root.results[root.selected].kind === "plugin-result") {
+                                    root.activateProvider(root.results[root.selected], true);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Backspace && !root.query && root.pluginMode) {
+                                    root.pluginMode = "";
+                                    root.selected = 0;
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Backspace && !root.query && root.category) {
+                                    root.category = "";
+                                    root.selected = 0;
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Backspace && !root.query && root.inlineScript) {
+                                    root.setMode("All");
+                                    event.accepted = true;
+                                }
+                            }
+                            Keys.onDownPressed: {
+                                if (root.mode === "All" && !root.pluginMode && !root.inlineScript && !root.category && !root.dmenuId && !root.browse && !root.query.trim()) root.browse = true;
+                                else root.selected = Math.max(0, Math.min(root.results.length - 1, root.selected + 1));
+                            }
+                            Keys.onUpPressed: root.selected = Math.max(0, root.selected - 1)
+                            Keys.onReturnPressed: root.activate()
+                            Keys.onEnterPressed: root.activate()
+                        }
+                    }
+
+                    Row {
+                        visible: root.visibleChips.length > 0
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 6
+                        Repeater {
+                            model: root.visibleChips
+                            delegate: Chip {
+                                required property var modelData
+                                theme: root.theme
+                                text: modelData.name
+                                iconName: modelData.icon === "terminal" ? "zap" : modelData.icon
+                                selected: root.activeChip === modelData.name
+                                onClicked: root.setMode(modelData.name)
+                            }
+                        }
                     }
                 }
             }
 
             Rectangle {
                 id: resultPanel
-                visible: root.results.length > 0
+                visible: root.panelVisible
                 width: parent.width
-                height: Math.min(resultsColumn.implicitHeight + 24, Math.max(70, window.screen ? window.screen.height - root.config.window.top_margin - 90 : 450))
+                readonly property real maxPanelHeight: Math.max(70, window.screen ? window.screen.height - root.config.window.top_margin - 90 : 450)
+                height: panelContent.implicitHeight + 12
                 radius: NoirUi.Tokens.radiusFrame
-                color: root.theme.background
-                border.color: root.theme.primary
+                color: root.theme.surface
 
-                Flickable {
-                    id: scrolling
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    contentHeight: resultsColumn.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    Column {
-                        id: resultsColumn
-                        width: scrolling.width
-                        spacing: 4
-                        Text {
-                            visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript && !root.pluginMode && !root.dmenuId && root.results.length > 0 && root.results[0].kind !== "plugin-result" && root.results[0].kind !== "plugin-error"
-                            text: "TOP HIT"
-                            color: root.theme.mutedForeground
-                            font.family: root.fonts.sans
-                            font.pixelSize: 11
+                Column {
+                    id: panelContent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    anchors.topMargin: 8
+                    spacing: 8
+
+                    Rectangle {
+                        id: inlineBlock
+                        visible: !!root.inlineScript && root.inlineOutput !== ""
+                        width: parent.width
+                        height: visible ? Math.min(280, inlineText.implicitHeight + 24, Math.max(0, resultPanel.maxPanelHeight - 100)) : 0
+                        radius: root.embedded ? 8 : root.config.theme.radius
+                        color: root.theme.background
+                        border.color: root.theme.border
+
+                        Flickable {
+                            id: inlineScroll
+                            anchors.fill: parent
+                            contentHeight: inlineText.implicitHeight + 24
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            Text {
+                                id: inlineText
+                                x: 16
+                                y: 12
+                                width: Math.max(0, inlineScroll.width - 32)
+                                text: root.inlineOutput
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: root.theme.foreground
+                                font.family: root.fonts.mono
+                                font.pixelSize: 14
+                                lineHeight: 1.57
+                            }
                         }
-                        Repeater {
-                            model: root.results
-                            Column {
-                                id: resultDelegate
-                                required property var modelData
-                                required property int index
-                                width: resultsColumn.width
-                                spacing: 4
-                                Text {
-                                    visible: !root.pluginMode && !!resultDelegate.modelData.group &&
-                                        (resultDelegate.index === 0 || root.results[resultDelegate.index - 1].group !== resultDelegate.modelData.group)
-                                    text: resultDelegate.modelData.group || ""
-                                    color: root.theme.mutedForeground
-                                    font.family: root.fonts.sans
-                                    font.pixelSize: 12
-                                    textFormat: Text.PlainText
-                                }
-                                ResultRow {
-                                    width: resultDelegate.width
-                                    theme: root.theme
-                                    item: resultDelegate.modelData
-                                    fontFamily: root.fonts.sans
-                                    radius: root.embedded ? 8 : root.config.theme.radius
-                                    selected: root.selected === resultDelegate.index
-                                    onActivated: { root.selected = resultDelegate.index; root.activate(); }
-                                    onHovered: root.selected = resultDelegate.index
-                                    onSelectedChanged: if (selected) {
-                                        if (resultDelegate.y < scrolling.contentY) scrolling.contentY = resultDelegate.y;
-                                        else if (resultDelegate.y + resultDelegate.height > scrolling.contentY + scrolling.height)
-                                            scrolling.contentY = resultDelegate.y + resultDelegate.height - scrolling.height;
+                    }
+
+                    Flickable {
+                        id: scrolling
+                        visible: root.results.length > 0
+                        width: parent.width
+                        height: visible ? Math.min(360, resultsColumn.implicitHeight, Math.max(44, resultPanel.maxPanelHeight - 12 - (inlineBlock.visible ? inlineBlock.height + panelContent.spacing : 0))) : 0
+                        contentHeight: resultsColumn.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        Column {
+                            id: resultsColumn
+                            width: scrolling.width
+                            spacing: 2
+
+                            Repeater {
+                                model: root.results
+                                Column {
+                                    id: resultDelegate
+                                    required property var modelData
+                                    required property int index
+                                    width: resultsColumn.width
+                                    spacing: 2
+                                    Text {
+                                        width: parent.width
+                                        visible: text !== ""
+                                        text: root.resultPresentation.headers[resultDelegate.index] || ""
+                                        leftPadding: 12
+                                        topPadding: 9
+                                        bottomPadding: 5
+                                        color: root.theme.faintForeground || NoirUi.Theme.faintForeground
+                                        font.family: root.fonts.sans
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                    }
+                                    ResultRow {
+                                        width: resultDelegate.width
+                                        theme: root.theme
+                                        item: resultDelegate.modelData
+                                        appIconSource: item.kind === "app" ? Quickshell.iconPath(item.icon || "application-x-executable", true) : ""
+                                        fontFamily: root.fonts.sans
+                                        monoFamily: root.fonts.mono
+                                        selected: root.selected === resultDelegate.index
+                                        onActivated: { root.selected = resultDelegate.index; root.activate(); }
+                                        onHovered: root.selected = resultDelegate.index
+                                        onSelectedChanged: if (selected) {
+                                            if (resultDelegate.y < scrolling.contentY) scrolling.contentY = resultDelegate.y;
+                                            else if (resultDelegate.y + resultDelegate.height > scrolling.contentY + scrolling.height)
+                                                scrolling.contentY = resultDelegate.y + resultDelegate.height - scrolling.height;
+                                        }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    Item {
+                        visible: root.showEmptyResults
+                        width: parent.width
+                        height: visible ? 84 : 0
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 8
+                            NoirUi.Icon {
+                                width: 20
+                                height: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "search"
+                                tint: root.theme.mutedForeground
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, panelContent.width - 48)
+                                text: root.query.trim() ? "No results for " + root.query.trim() : "No results"
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: root.theme.foreground
+                                font.family: root.fonts.sans
+                                font.pixelSize: 20
+                                font.weight: Font.DemiBold
                             }
                         }
                     }

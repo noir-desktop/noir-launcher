@@ -27,4 +27,18 @@ TestCase {
         compare(rows[0].payload.id, "x");
         compare(Providers.rows(plugin, { ok: false, error: "timed out" })[0].kind, "plugin-error");
     }
+
+    function test_clipboard_chip_availability() {
+        var basic = Providers.chips([]);
+        compare(basic.map(chip => chip.name), ["Applications", "Scripts"]);
+        var chips = Providers.chips([{ id: "local.clipboard", name: "Clipboard", icon: "clipboard" }]);
+        compare(chips.map(chip => chip.name), ["Applications", "Scripts", "Clipboard"]);
+        compare(Providers.chipSelection(chips, "All", "Clipboard"), { mode: "All", pluginMode: "local.clipboard" });
+        compare(Providers.chipSelection(chips, "Clipboard", "Clipboard"), { mode: "All", pluginMode: "" });
+        compare(Providers.chipSelection(chips, "Clipboard", "Applications"), { mode: "Applications", pluginMode: "" });
+        compare(Providers.chipSelection(basic, "All", "Clipboard"), null);
+        compare(Providers.nextChip(chips, "Scripts"), "Clipboard");
+        compare(Providers.nextChip(chips, "Clipboard"), "All");
+        compare(Providers.nextChip(basic, "Scripts"), "All");
+    }
 }

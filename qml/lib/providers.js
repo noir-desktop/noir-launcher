@@ -23,3 +23,26 @@ function rows(plugin, response) {
 function topLevel(plugin) {
     return { id: plugin.id, kind: "plugin", title: plugin.name, subtitle: "", icon: plugin.icon, keywords: [], payload: plugin.id };
 }
+
+function chips(plugins) {
+    var result = [
+        { name: "Applications", icon: "layout-grid" },
+        { name: "Scripts", icon: "terminal" }
+    ];
+    if (plugins.some(plugin => plugin.id === "local.clipboard")) {
+        result.push({ name: "Clipboard", icon: "clipboard", providerId: "local.clipboard" });
+    }
+    return result;
+}
+
+function chipSelection(chips, current, next) {
+    if (next === "All" || next === current) return { mode: "All", pluginMode: "" };
+    var chip = chips.find(item => item.name === next);
+    if (!chip) return null;
+    return { mode: chip.providerId ? "All" : chip.name, pluginMode: chip.providerId || "" };
+}
+
+function nextChip(chips, current) {
+    var modes = ["All"].concat(chips.map(chip => chip.name));
+    return modes[(modes.indexOf(current) + 1) % modes.length];
+}

@@ -1918,6 +1918,8 @@ var catalog = data.map(row => ({
 
 function search(query, limit, usage) {
     var term = query.trim().replace(/^:/, "").trim();
-    if (!term) return catalog.slice().sort((a, b) => (usage[b.id] || 0) - (usage[a.id] || 0)).slice(0, limit);
+    if (!term) return catalog.map((item, index) => ({ item: item, index: index }))
+        .sort((a, b) => (usage[b.item.id] || 0) - (usage[a.item.id] || 0) || a.index - b.index)
+        .slice(0, limit).map(entry => entry.item);
     return Search.rank(term, catalog, limit, usage);
 }

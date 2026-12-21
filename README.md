@@ -38,8 +38,6 @@ The installer copies two files into `~/.local/bin` (`noir-launcher` and `noir-la
 
 After installing, enable "Launcher" in the shell Settings under Plugins and press Rescan.
 
-Optionally, run `sh install-scripts.sh` to install the helper scripts from [noir-scripts](https://github.com/noir-desktop/noir-scripts) (`clip-pick`, `clip-clear`, `translate`, `obsidian-note`, vendored as a submodule at `vendor/noir-scripts`) into `~/.local/bin` and `~/.local/share/noir-launcher/scripts` (use `sh install-scripts.sh --uninstall` to remove them). A clone without `--recurse-submodules` holds an empty `vendor/noir-scripts`; run `git submodule update --init` in that case.
-
 Run `noir-launcher-toggle` to show the window. Run it again to hide the window.
 
 ## Usage
@@ -58,17 +56,17 @@ For niri, add this binding inside `binds { ... }`:
 Mod+D repeat=false { spawn "sh" "-c" "$HOME/.local/bin/noir-launcher-toggle"; }
 ```
 
-To make the first key press instant, start the resident process at login with the window hidden. Add `$HOME/.local/bin/noir-launcher --background` to your compositor's autostart list. Running that command while the launcher is already up does nothing.
+The shell plugin is resident, so the first key press is instant with no autostart entry. Running `noir-launcher --background` while the plugin is enabled does nothing.
 
 Type to search. Press Enter to open the selected item. Press Esc to close.
 
-Pipe stdin into `noir-launcher --dmenu` to pick one line through a standalone window: typing filters the lines, Enter prints the selected line to stdout and exits 0, and Enter with no rows prints the typed text instead. Escape, closing the window or losing focus prints nothing and exits 1. `NOIR_LAUNCHER_DMENU_AUTOPICK=1` picks the first row without typing, for scripts. `--placeholder TEXT` sets the search hint, `--prompt TEXT` titles the badge, and `--on-delete CMD` runs `CMD` with the selected line as `$1` on `Del` and removes it from the list when `CMD` exits 0; all three need `--dmenu`. Lines may end with `\0icon\x1f<name>` (`clipboard`, `image`, `link`, `file-text`, `terminal`, `folder`, `globe`, `package`, `settings`, `calculator`) to show a Lucide icon tile on the left:
+Pipe stdin into `noir-launcher --dmenu` to pick one line through the launcher window: typing filters the lines, Enter prints the selected line to stdout and exits 0, and Enter with no rows prints the typed text instead. Escape, closing the window or losing focus prints nothing and exits 1. `NOIR_LAUNCHER_DMENU_AUTOPICK=1` picks the first row without typing, for scripts. `--placeholder TEXT` sets the search hint, `--prompt TEXT` titles the badge, and `--on-delete CMD` runs `CMD` with the selected line as `$1` on `Del` and removes it from the list when `CMD` exits 0; all three need `--dmenu`. Lines may end with `\0icon\x1f<name>` (`clipboard`, `image`, `link`, `file-text`, `terminal`, `folder`, `globe`, `package`, `settings`, `calculator`) to show a Lucide icon tile on the left:
 
 ```sh
 printf 'alpha\nbeta\n' | noir-launcher --dmenu --prompt Clipboard --placeholder "Search clipboard"
 ```
 
-Run `noir-launcher --emoji` (or `sh scripts/toggle.sh --emoji`, installed as `noir-launcher-toggle --emoji`) to open with the emoji picker started: the input shows `:` so typing filters emojis and Enter copies the glyph. Bind it to a second shortcut, for example `Mod+Ctrl+E`, for an emoji-only key.
+Run `noir-launcher --emoji` (or `noir-launcher-toggle --emoji`) to open with the emoji picker started: the input shows `:` so typing filters emojis and Enter copies the glyph. Bind it to a second shortcut, for example `Mod+Ctrl+E`, for an emoji-only key.
 
 ### Scripts
 
@@ -150,42 +148,42 @@ The search pill and the results panel are always solid `surface`: no translucenc
 ## Development
 
 ```sh
-cargo fmt --check
-cargo clippy -- -D warnings
-cargo test
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input qml/tests
+/usr/lib/qt6/bin/qmllint qml/*.qml
+sh qml/tests/test_scan_scripts.sh
+python3 -m pytest qml/tests/test_plugin_host_contract.py -q
+sh scripts/install-test.sh
 ```
 
-`sh scripts/bench-cold-open.sh` measures opening time and needs a Wayland session and `hyperfine`.
+`sh scripts/bench-qml-open.sh` measures the time from IPC toggle to the
+first visible frame over 20 runs in a Wayland session. The median was
+44 ms after provider integration; above 150 ms fails the task.
 
-The default colors, motion numbers, shape tokens and Lucide icons come from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) crate (tag `v0.8.0`, pinned in `Cargo.lock`). To develop against a sibling checkout, add an untracked `.cargo/config.toml`:
+The default colors, motion numbers, shape tokens and Lucide icons come
+from the [`noir-ui`](https://github.com/noir-desktop/noir-ui) submodule at
+`qml/noir-ui`. A clone without `--recurse-submodules` holds an empty
+`qml/noir-ui`; run `git submodule update --init` in that case.
 
-```toml
-[patch."https://github.com/noir-desktop/noir-ui"]
-noir-ui = { path = "../noir-ui/rust" }
-```
+### Rust version
 
-Packagers: a source tarball holds no git history, so let Cargo fetch the git dependency with `cargo fetch --locked` before building offline.
-
-
-### QML migration performance
-
-Measure the development QML launcher with `sh scripts/bench-qml-open.sh`
-in a Wayland session. The first visible frame median was 44 ms over 20 resident opens after provider integration.
-The shell plugin is the installed entry point; there is no standalone install.
+The last Rust launcher is the `v0.6.0` tag and the `legacy/rust`
+branch. The Rust tree (`src/`, `Cargo.toml`, `Cargo.lock`) was removed at
+the QML cutover; the QML module above is the launcher now.
 
 
 ## Security
 
-The development QML launcher uses Quickshell IPC and a mode-700 directory
+The launcher uses Quickshell IPC and a mode-700 directory
 under `$XDG_RUNTIME_DIR/noir-launcher` for dmenu input, flags and result FIFOs.
 The shim removes its request files on exit. Enabled launcher plugins execute
 as trusted user-owned adapters through the shell's plugin host protocol.
+When the shell is up but the Launcher plugin is off, the shim refuses to
+run instead of starting a standalone instance.
 
 - **Network:** none. The program has no network code and no telemetry.
-- **Theme tokens:** the `noir-ui` crate is compiled in and runs no network code; it ships color and motion constants plus the Lucide icon set only.
-- **D-Bus:** the single-instance mechanism uses the session bus under the name `dev.nandomoreira.noir-launcher`. Any process of the same user session can ask the running launcher to show or hide its window. The call carries no data.
+- **Theme tokens:** the `noir-ui` submodule ships color and motion constants plus the Lucide icon set only.
 - **Clipboard:** Enter on a calculator result sends that value to `wl-copy` on the local Wayland clipboard.
-- **Commands:** the launcher uses `setsid -f` to start apps and scripts as your user. It runs a `.desktop` file's `Exec` line through `sh -c` after removing field codes. Entries that request a terminal run through `TERMINAL`, which defaults to `ghostty`.
+- **Commands:** the launcher uses `setsid -f` to start apps and scripts as your user. Quickshell launches a `.desktop` entry with its field codes stripped, through an argument array that is never built into a shell string. Entries that request a terminal run through `TERMINAL`, which defaults to `ghostty`.
 - **Scripts:** the launcher resolves script paths and configured directories during indexing and again before launch. It checks that the resolved script is inside a configured directory. Use directories and scripts you trust. Launched scripts have the same permissions as your user.
 - **Config file:** `config.json` is local and read-only; the launcher never writes it. Every value is validated before use and anything invalid falls back to the default. `script_dirs` widens what the launcher may execute, so only point it at directories you trust.
 - **Usage data:** local launch counts record app commands and script paths in `$XDG_STATE_HOME/noir-launcher/usage.tsv`. The fallback is `~/.local/state/noir-launcher/usage.tsv`. The launcher uses this file to break search ties.
@@ -200,7 +198,7 @@ Issues are welcome. The maintainer prioritizes contributions that fit the three 
 - [Vicinae](https://github.com/vicinaehq/vicinae), the launcher this one replaces for the author, and the reference for the layout.
 - [Walker](https://github.com/abenz1267/walker), [Fuzzel](https://codeberg.org/dnkl/fuzzel) and [omarchy-tiny-launcher](https://github.com/omacom/omarchy-tiny-launcher) for showing how small a launcher can be.
 - [Terminal Noir](https://terminalnoir.web.app), the color theme.
-- [Lucide](https://lucide.dev), the icon set, embedded through the `noir-ui` crate.
+- [Lucide](https://lucide.dev), the icon set, shipped with the `noir-ui` submodule.
 
 ## License
 

@@ -8,23 +8,32 @@ permissions:
   contents: read
 
 jobs:
-  rust:
+  qml:
     runs-on: ubuntu-latest
     container: archlinux:base
     steps:
-      - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git rust gtk4 gtk4-layer-shell
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git qt6-declarative python3 python-pytest
 
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
-      - name: Check formatting
-        run: cargo fmt --check
+      - name: Lint QML
+        run: /usr/lib/qt6/bin/qmllint qml/*.qml
 
-      - name: Lint
-        run: cargo clippy -- -D warnings
+      - name: Test QML libraries
+        run: QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input qml/tests
 
-      - name: Test
-        run: cargo test
+      - name: Test shell contracts
+        run: |
+          sh qml/tests/test_scan_scripts.sh
+          sh qml/tests/test_dmenu_shim.sh
+          sh qml/tests/test_shim_plugin.sh
+          sh qml/tests/test_inline_script.sh
+          python3 qml/tests/test_usage_store.py
+          python3 -m pytest qml/tests/test_plugin_host_contract.py -q
+          sh scripts/check-host-sync.sh
+          sh scripts/install-test.sh

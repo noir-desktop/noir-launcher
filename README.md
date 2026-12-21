@@ -6,7 +6,7 @@ One Wayland shortcut for apps, quick math and your own dotfiles scripts.
 
 If you open apps, do quick math and run shell scripts throughout the day, Vicinae adds extensions and background features to maintain and trust. A lighter launcher such as Fuzzel opens apps. Calculations and custom scripts still take a trip to the terminal. noir-launcher combines these three jobs and reads script metadata from header comments.
 
-![noir-launcher open over the desktop with the query "spot": a centered box with an amber border lists Spotify first, then other apps and a Scripts menu, each with an icon on the left and its category on the right](screenshots/app-search.jpg)
+![noir-launcher open over the desktop with the query "spot": a floating search pill with an amber border and three round buttons, above a results panel with a Top hit row for Spotify, a Scripts group and an Apps group, each row with an icon on the left and its kind on the right](screenshots/app-search.jpg)
 
 **Status:** alpha. The supported setups are CachyOS with Umbriel and CachyOS with Niri, both tested.
 

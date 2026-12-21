@@ -28,6 +28,14 @@ TestCase {
         compare(Providers.rows(plugin, { ok: false, error: "timed out" })[0].kind, "plugin-error");
     }
 
+    function test_active_chip() {
+        compare(Providers.activeChip("All", "", true), "Scripts");
+        compare(Providers.activeChip("All", "local.clipboard", false), "Clipboard");
+        compare(Providers.activeChip("Applications", "", false), "Applications");
+        compare(Providers.activeChip("All", "local.other", false), "All");
+        compare(Providers.activeChip("All", "", false), "All");
+    }
+
     function test_clipboard_chip_availability() {
         var basic = Providers.chips([]);
         compare(basic.map(chip => chip.name), ["Applications", "Scripts"]);

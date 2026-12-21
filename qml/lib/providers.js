@@ -35,6 +35,12 @@ function chips(plugins) {
     return result;
 }
 
+function activeChip(mode, pluginMode, inlineScript) {
+    if (inlineScript) return "Scripts";
+    if (pluginMode === "local.clipboard") return "Clipboard";
+    return pluginMode ? "All" : mode;
+}
+
 function chipSelection(chips, current, next) {
     if (next === "All" || next === current) return { mode: "All", pluginMode: "" };
     var chip = chips.find(item => item.name === next);

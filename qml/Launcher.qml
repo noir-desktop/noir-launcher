@@ -97,7 +97,7 @@ Scope {
     property int providerGeneration: 0
     readonly property var providerRows: launcherPlugins.map(plugin => Providers.topLevel(plugin))
     readonly property var visibleChips: dmenuId ? [] : Providers.chips(launcherPlugins)
-    readonly property string activeChip: pluginMode === "local.clipboard" ? "Clipboard" : pluginMode ? "All" : mode
+    readonly property string activeChip: Providers.activeChip(mode, pluginMode, !!inlineScript)
 
     ProviderHost {
         id: standaloneHost

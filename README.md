@@ -25,25 +25,26 @@ If you open apps, do quick math and run shell scripts throughout the day, Vicina
 Requirements:
 
 - A Wayland compositor that supports the layer-shell protocol.
-- A Rust toolchain (tested with 1.96).
-- On Arch or CachyOS, install `base-devel`, `gtk4`, `gtk4-layer-shell` and `wl-clipboard`.
-- The shortcut also uses `gdbus`. App and script launching uses `setsid`. Both are available on the supported setup.
+- [Quickshell](https://quickshell.org) and `wl-clipboard`.
+- App and script launching uses `setsid`, and the dmenu transport uses `python3`. Both are available on the supported setup.
 
 ```sh
-git clone --recurse-submodules https://github.com/nandomoreirame/noir-launcher.git
+git clone --recurse-submodules https://github.com/noir-desktop/noir-launcher.git
 cd noir-launcher
 sh scripts/install.sh
 ```
 
-The installer builds the release binary and copies two files into `~/.local/bin`: `noir-launcher` and `noir-launcher-toggle`. Pass `--prefix DIR` to install under another directory, or `--skip-build` to copy an existing release build. Run `sh scripts/install.sh --uninstall` to remove both files.
+The installer copies two files into `~/.local/bin` (`noir-launcher` and `noir-launcher-toggle`) and the `qml/` tree (without tests) into the shell plugin directory as `noir-launcher`. The plugin is the only supported mode: there is no standalone install. Pass `--prefix DIR` to install the binaries under another directory, or `--plugin-dir DIR` for another plugin directory. Run `sh scripts/install.sh --uninstall` to remove the files and the plugin copy, or `sh scripts/install.sh --dry-run` to preview the install.
+
+After installing, enable "Launcher" in the shell Settings under Plugins and press Rescan.
 
 Optionally, run `sh install-scripts.sh` to install the helper scripts from [noir-scripts](https://github.com/noir-desktop/noir-scripts) (`clip-pick`, `clip-clear`, `translate`, `obsidian-note`, vendored as a submodule at `vendor/noir-scripts`) into `~/.local/bin` and `~/.local/share/noir-launcher/scripts` (use `sh install-scripts.sh --uninstall` to remove them). A clone without `--recurse-submodules` holds an empty `vendor/noir-scripts`; run `git submodule update --init` in that case.
 
-Run `noir-launcher-toggle` to start the resident process and show the window. Run it again to hide the window.
+Run `noir-launcher-toggle` to show the window. Run it again to hide the window.
 
 ## Usage
 
-Bind a shortcut to `noir-launcher-toggle`. It toggles the resident window over D-Bus, and starts `noir-launcher` when no process is running.
+Bind a shortcut to `noir-launcher-toggle`. It toggles the launcher through the shell IPC.
 
 For Umbriel, add this binding to `[keybinds]`:
 
@@ -170,7 +171,7 @@ Packagers: a source tarball holds no git history, so let Cargo fetch the git dep
 
 Measure the development QML launcher with `sh scripts/bench-qml-open.sh`
 in a Wayland session. The first visible frame median was 44 ms over 20 resident opens after provider integration.
-The Rust launcher remains the installed entry point during the migration.
+The shell plugin is the installed entry point; there is no standalone install.
 
 
 ## Security

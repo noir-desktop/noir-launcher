@@ -54,7 +54,9 @@ elif [ -n "$plugin" ]; then mode=open-plugin; arg=$plugin
 elif [ "$emoji" -eq 1 ]; then mode=emoji
 fi
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+config_home=${XDG_CONFIG_HOME:-${HOME-}/.config}
 qml=$here/../share/noir-launcher/qml
+[ -d "$qml" ] || qml=$config_home/noir-shell/plugins/noir-launcher
 [ -d "$qml" ] || qml=$here/../qml
 target=shell
 ipc() {
@@ -68,7 +70,14 @@ available() {
     status=$(ipc status 2>/dev/null) || return 1
     [ "$status" = visible ] || [ "$status" = hidden ]
 }
+shell_up() {
+    qs -c noir-shell ipc call plugins launcherList >/dev/null 2>&1
+}
 if ! available; then
+    if shell_up; then
+        echo "noir-launcher: the shell is running but the Launcher plugin is disabled; enable it in Settings" >&2
+        exit 1
+    fi
     target=standalone
     if ! available; then
         qs -n -d -p "$qml" || exit 1

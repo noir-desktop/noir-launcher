@@ -1,3 +1,6 @@
 [submodule "vendor/noir-scripts"]
 	path = vendor/noir-scripts
 	url = https://github.com/noir-desktop/noir-scripts.git
+[submodule "qml/noir-ui"]
+	path = qml/noir-ui
+	url = https://github.com/noir-desktop/noir-ui.git

@@ -161,7 +161,50 @@ def validate_manifest(data: object, dir_name: str) -> tuple[bool, str]:
     return True, ""
 
 
-def discover_plugins(plugins_dir: str) -> list[dict]:
+def shell_noir_ui(shell_dir: str | None) -> str | None:
+    """Locate the noir-ui copy the running shell loads its theme from.
+
+    The shell imports it as "ui" (a symlink next to the shell surfaces),
+    falling back to vendor/noir-ui for packaged layouts. Either way the
+    directory must hold the qml module marker.
+    """
+    if not shell_dir:
+        return None
+    candidates = [os.path.join(shell_dir, "vendor", "noir-ui")]
+    ui_dir = os.path.join(shell_dir, "ui")
+    if os.path.islink(ui_dir) or os.path.isdir(ui_dir):
+        candidates.insert(0, os.path.dirname(os.path.realpath(ui_dir)))
+    for path in candidates:
+        if os.path.isfile(os.path.join(path, "qml", "qmldir")):
+            return path
+    return None
+
+
+def ensure_noir_ui_link(plugindir: str, shell_dir: str | None) -> None:
+    """Point <plugindir>/noir-ui at the shell's noir-ui copy.
+
+    QML plugins import "noir-ui/qml" through paths that must resolve inside
+    the plugin folder, so the host keeps one shared link instead of one
+    vendored copy per plugin. A real file or directory owned by the user
+    always wins and is never touched.
+    """
+    source = shell_noir_ui(shell_dir)
+    if source is None:
+        return
+    link = os.path.join(plugindir, "noir-ui")
+    try:
+        if os.path.islink(link):
+            if os.path.realpath(link) == os.path.realpath(source):
+                return
+            os.unlink(link)
+        elif os.path.lexists(link):
+            return
+        os.symlink(source, link)
+    except OSError:
+        return
+
+
+def discover_plugins(plugins_dir: str, shell_dir: str | None = None) -> list[dict]:
     """List local plugin entries. Invalid entries carry ok False + error."""
     entries: list[dict] = []
     seen: set[str] = set()
@@ -225,6 +268,8 @@ def discover_plugins(plugins_dir: str) -> list[dict]:
             continue
         seen.add(record["id"])
         record["ok"] = True
+        if kind == "qml":
+            ensure_noir_ui_link(plugindir, shell_dir)
         record["name"] = data["name"]
         record["version"] = data["version"]
         record["icon"] = data["icon"]
@@ -458,7 +503,11 @@ def cmd_discover(argv: list[str]) -> int:
         print("error: --dir is required", file=sys.stderr)
         return 2
     plugins_dir = argv[argv.index("--dir") + 1]
-    print(json.dumps(discover_plugins(plugins_dir)))
+    shell_dir: str | None = None
+    if "--shell-dir" in argv:
+        at = argv.index("--shell-dir") + 1
+        shell_dir = argv[at] if at < len(argv) else None
+    print(json.dumps(discover_plugins(plugins_dir, shell_dir)))
     return 0
 
 

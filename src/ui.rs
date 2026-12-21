@@ -13,8 +13,8 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
     AccessibleTristate, Application, ApplicationWindow, Box as GtkBox, Button, CenterBox,
-    CssProvider, Entry, EventControllerFocus, EventControllerKey, Label, ListBox, ListBoxRow,
-    Orientation, PolicyType, ScrolledWindow, SelectionMode,
+    CssProvider, Entry, EventControllerFocus, EventControllerKey, EventControllerMotion, Label,
+    ListBox, ListBoxRow, Orientation, PolicyType, ScrolledWindow, SelectionMode,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
@@ -830,6 +830,7 @@ fn build_window(
             };
             let button = Button::new();
             button.add_css_class("chrome-button");
+            button.set_cursor_from_name(Some("pointer"));
             button.set_focusable(false);
             button.set_valign(gtk4::Align::Center);
             button.set_size_request(chrome::BUTTON_SIZE as i32, chrome::BUTTON_SIZE as i32);
@@ -877,6 +878,7 @@ fn build_window(
 
     let list_box = ListBox::new();
     list_box.set_selection_mode(SelectionMode::Single);
+    list_box.set_activate_on_single_click(true);
     list_box.add_css_class("results-list");
 
     let scrolled = ScrolledWindow::builder()
@@ -1615,6 +1617,16 @@ fn populate_list_grouped(
             let row = ListBoxRow::new();
             row.set_child(Some(&row_box));
             row.add_css_class("result-row");
+            row.set_cursor_from_name(Some("pointer"));
+            // Hovering a row selects it, so the highlight and the enter hint
+            // follow the mouse just like they follow the arrow keys.
+            let hover_row = row.clone();
+            let hover_list = list_box.clone();
+            let motion = EventControllerMotion::new();
+            motion.connect_enter(move |_, _, _| {
+                hover_list.select_row(Some(&hover_row));
+            });
+            row.add_controller(motion);
             if matches!(item.kind, EntryKind::Calc { .. }) {
                 row.add_css_class("calc-row");
             }

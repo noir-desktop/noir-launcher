@@ -5,22 +5,31 @@ usage() {
 }
 fail() { echo "noir-launcher: $*" >&2; exit 2; }
 mode=toggle
+background=0
+dmenu=0
+emoji=0
+help=0
+version=0
+script=
+plugin=
 placeholder=
 prompt=
 on_delete=
 arg=
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --help|-h) usage; exit 0 ;;
-        --version) echo "noir-launcher 0.7.0"; exit 0 ;;
-        --background|--emoji|--dmenu)
-            [ "$mode" = toggle ] || fail "conflicting modes"
-            mode=${1#--}; shift ;;
-        --script|--open-plugin|--placeholder|--prompt|--on-delete)
+        --help|-h) help=1; shift ;;
+        --version) version=1; shift ;;
+        --background) background=1; shift ;;
+        --dmenu) dmenu=1; shift ;;
+        --emoji) emoji=1; shift ;;
+        --script|--open-plugin|open-plugin|--placeholder|--prompt|--on-delete)
             option=$1; shift
-            [ "$#" -gt 0 ] && [ -n "$1" ] || fail "missing value for $option"
+            [ "$#" -gt 0 ] || fail "missing value for $option"
+            case "$1" in *[![:space:]]*) ;; *) fail "missing value for $option" ;; esac
             case "$option" in
-                --script|--open-plugin) [ "$mode" = toggle ] || fail "conflicting modes"; mode=${option#--}; arg=$1 ;;
+                --script) script=$1 ;;
+                --open-plugin|open-plugin) plugin=$1 ;;
                 --placeholder) placeholder=$1 ;;
                 --prompt) prompt=$1 ;;
                 --on-delete) on_delete=$1 ;;
@@ -33,8 +42,16 @@ while [ "$#" -gt 0 ]; do
         *) fail "unknown option: $1" ;;
     esac
 done
-if [ "$mode" != dmenu ] && [ -n "$placeholder$prompt$on_delete" ]; then
+[ "$help" -eq 0 ] || { usage; exit 0; }
+[ "$version" -eq 0 ] || { echo "noir-launcher 0.7.0"; exit 0; }
+if [ "$dmenu" -eq 0 ] && [ -n "$placeholder$prompt$on_delete" ]; then
     fail "dmenu options require --dmenu"
+fi
+if [ "$background" -eq 1 ]; then mode=background
+elif [ "$dmenu" -eq 1 ]; then mode=dmenu
+elif [ -n "$script" ]; then mode=script; arg=$script
+elif [ -n "$plugin" ]; then mode=open-plugin; arg=$plugin
+elif [ "$emoji" -eq 1 ]; then mode=emoji
 fi
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 qml=$here/../share/noir-launcher/qml

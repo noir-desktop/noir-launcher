@@ -5,10 +5,9 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "./noir-ui/qml" as NoirUi
 import "lib/config.js" as Config
-import "lib/search.js" as Search
 import "lib/usage.js" as Usage
 import "lib/exec.js" as Exec
-import "lib/calc.js" as Calc
+import "lib/results.js" as Results
 import "lib/scripts.js" as Scripts
 import "lib/emojis.js" as Emojis
 import "lib/providers.js" as Providers
@@ -201,6 +200,7 @@ Scope {
     })).sort((a, b) => a.title.localeCompare(b.title))
     readonly property var catalog: categories.concat(providerRows, scripts, [settingsItem], apps)
     readonly property var results: buildResults()
+    onResultsChanged: selected = Math.max(0, Math.min(selected, results.length - 1))
 
     function buildResults() {
         const text = query.trim();
@@ -210,14 +210,9 @@ Scope {
         if (pluginMode) return providerResults[pluginMode] || [];
         if (inlineScript) return inlineOutput ? [{ id: "copy", kind: "copy", title: inlineOutput, payload: inlineOutput }] : [];
         if (text.startsWith(":")) return Emojis.search(text, config.window.max_results, usage);
-        let items = catalog;
-        if (category) items = category === "Apps" ? apps : scripts.filter(item => item.category.toLowerCase() === category.toLowerCase());
-        else if (mode === "Applications") items = apps;
-        else if (mode === "Scripts") items = scripts;
-        if (!text) return category || mode !== "All" ? items : browse ? categories.concat(providerRows) : [];
-        const calc = category ? null : Calc.evaluate(text);
-        const ranked = Search.rank(text, items, config.window.max_results - (calc === null ? 0 : 1), usage);
-        let output = calc === null ? ranked : [{ id: "calc", kind: "calc", title: calc, subtitle: text, payload: calc }].concat(ranked);
+        let output = Results.build(mode, query, {
+            catalog: catalog, apps: apps, scripts: scripts, categories: categories, providers: providerRows
+        }, config.window.max_results, usage, category, browse);
         if (mode === "All" && !category && text.length >= 2) {
             for (const plugin of launcherPlugins) {
                 const group = providerResults[plugin.id];

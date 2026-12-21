@@ -26,4 +26,9 @@ output=$(printf 'a\nb\n' | sh bin/noir-launcher --dmenu --placeholder "Pick a ro
 [ "$output" = a ]
 if printf 'a\n' | TEST_CANCEL=1 sh bin/noir-launcher --dmenu; then exit 1; fi
 [ -z "$(find "$XDG_RUNTIME_DIR/noir-launcher" -type f -o -type p)" ]
+sh bin/noir-launcher --background --emoji
+sh bin/noir-launcher --background --script Translate
+sh bin/noir-launcher --help --background >/dev/null
+if sh bin/noir-launcher --help --unknown >/dev/null 2>&1; then exit 1; fi
+if sh bin/noir-launcher --script '   ' >/dev/null 2>&1; then exit 1; fi
 echo ALL PASS

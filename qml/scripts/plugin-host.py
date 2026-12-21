@@ -272,7 +272,7 @@ def validate_launcher_response(data: object) -> tuple[bool, str, dict]:
             return False, "duplicate item id", {}
         seen.add(item["id"])
         actions = item.get("actions")
-        if not isinstance(actions, list) or not actions:
+        if not isinstance(actions, list):
             return False, "invalid action", {}
         if len(actions) > MAX_ACTIONS:
             return False, "too many actions", {}
@@ -560,7 +560,7 @@ def cmd_launcher(argv: list[str], action: str) -> int:
         return fail("invalid manifest")
     if not isinstance(data, dict) or data.get("kind", "adapter") != "adapter":
         return fail("surface not enabled")
-    ok, error = validate_manifest(data, data.get("id"))
+    ok, error = validate_manifest(data, os.path.basename(os.path.normpath(directory)))
     if not ok:
         return fail(error)
     if "launcher" not in manifest_surfaces(data):

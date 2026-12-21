@@ -32,8 +32,8 @@ function parse(text, home, env, defaults) {
     }
     var dirs = field(raw, "script_dirs", null, value => Array.isArray(value) && value.length > 0 && value.every(path => absolute(expand(path))), "");
     dirs = dirs ? dirs.map(expand) : (absolute(home) ? [home + "/.dotfiles/bin/sys", home + "/.dotfiles/bin/utils", home + "/.dotfiles/configs/launcher/scripts", home + "/.local/share/noir-launcher/scripts"] : []);
-    if (env.NOIR_LAUNCHER_SCRIPT_DIRS) {
-        var override = env.NOIR_LAUNCHER_SCRIPT_DIRS.split(":").map(expand);
+    if (typeof env.NOIR_LAUNCHER_SCRIPT_DIRS === "string") {
+        var override = env.NOIR_LAUNCHER_SCRIPT_DIRS.split(":").filter(Boolean).map(expand);
         if (override.every(absolute)) dirs = override;
     }
     var theme = object(raw.theme, "theme");
@@ -47,6 +47,17 @@ function parse(text, home, env, defaults) {
     var font = value => typeof value === "string" && /^[a-zA-Z0-9 _-]{1,64}$/.test(value);
     mapped.fonts = { sans: field(fonts, "sans", "Inter", font, "theme.fonts."), mono: field(fonts, "mono", "JetBrains Mono", font, "theme.fonts.") };
     mapped.radius = field(theme, "radius", 8, range(0, 24), "theme.");
+    var motion = object(raw.motion, "motion");
+    var surfaces = object(motion.surfaces, "motion.surfaces");
+    var speed = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 3;
+    var motionSettings = {
+        reduce: field(motion, "reduce", false, value => typeof value === "boolean", "motion."),
+        speed: field(motion, "speed", 1, speed, "motion."),
+        surfaces: {
+            panel: field(surfaces, "window", 1, speed, "motion.surfaces."),
+            list: field(surfaces, "list", 1, speed, "motion.surfaces.")
+        }
+    };
     return { value: {
         window: {
             width: field(window, "width", 640, range(320, 1600), "window."),
@@ -54,6 +65,6 @@ function parse(text, home, env, defaults) {
             offset_x: field(window, "offset_x", 0, range(-1000, 1000), "window."),
             max_results: field(window, "max_results", 8, range(1, 20), "window.")
         },
-        terminal: terminal, script_dirs: dirs, theme: mapped
+        terminal: terminal, script_dirs: dirs, theme: mapped, motion: motionSettings
     }, warnings: warnings };
 }

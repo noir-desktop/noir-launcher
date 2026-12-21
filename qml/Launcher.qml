@@ -168,12 +168,13 @@ Scope {
     })
     property var config: Config.parse("", home, {}, defaultTheme).value
     readonly property var theme: shellTheme || config.theme
+    readonly property var fonts: embedded ? ({ sans: "Inter", mono: "JetBrains Mono" }) : config.theme.fonts
     property var usage: Usage.parse("")
     property string focusedOutput: ""
     property bool opened: false
     property bool presented: false
     property bool framePending: false
-    readonly property var panelMotion: NoirUi.Motion
+    readonly property var panelMotion: embedded && shellPluginHost ? shellPluginHost.launcherMotion : NoirUi.Motion
     readonly property int motionDuration: panelMotion.duration(panelMotion.fadeMs, "panel")
     readonly property real motionDistance: panelMotion.speed("panel") === 0 ? 0 : panelMotion.riseDistance
     property bool browse: false
@@ -267,6 +268,7 @@ Scope {
         }, defaultTheme);
         const changed = JSON.stringify(config.script_dirs) !== JSON.stringify(parsed.value.script_dirs);
         config = parsed.value;
+        if (!embedded) NoirUi.Motion.configure(config.motion);
         if (changed || !scripts.length) scanScripts();
         for (const warning of parsed.warnings) console.warn("noir-launcher: " + warning);
     }
@@ -301,7 +303,11 @@ Scope {
 
     function openScript(name) {
         const item = scripts.find(item => item.title.toLowerCase() === name.toLowerCase() && item.payload.output);
-        if (!item) return;
+        if (!item) {
+            const plugin = launcherPlugins.find(plugin => plugin.name.toLowerCase() === name.toLowerCase());
+            if (plugin) openPlugin(plugin.id);
+            return;
+        }
         show();
         inlineScript = item;
         inlineTimer.restart();
@@ -323,7 +329,7 @@ Scope {
             if (inlineProcess.running) { restart(); return; }
             if (!root.inlineScript || !root.opened) return;
             inlineProcess.generation = root.inlineGeneration;
-            inlineProcess.command = ["sh", root.localPath("scripts/inline-script"),
+            inlineProcess.command = ["python3", root.localPath("scripts/inline-script"),
                 root.inlineScript.payload.path, root.query].concat(root.config.script_dirs);
             inlineProcess.running = true;
         }
@@ -518,7 +524,7 @@ Scope {
                     visible: !!root.dmenuId && typeof root.dmenuOptions.prompt === "string" && root.dmenuOptions.prompt !== ""
                     width: visible ? Math.min(implicitWidth, parent.width * 0.35) : 0
                     color: root.theme.primary
-                    font.family: root.config.theme.fonts.sans
+                    font.family: root.fonts.sans
                     font.pixelSize: 14
                     text: visible ? root.dmenuOptions.prompt : ""
                     textFormat: Text.PlainText
@@ -531,7 +537,7 @@ Scope {
                     visible: input.text.length === 0
                     text: root.dmenuId ? (root.dmenuOptions.placeholder || "Search") : (root.inlineScript ? root.inlineScript.title : "Search applications and scripts")
                     color: root.theme.mutedForeground
-                    font.family: root.config.theme.fonts.sans
+                    font.family: root.fonts.sans
                     font.pixelSize: 16
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -544,7 +550,7 @@ Scope {
                     verticalAlignment: TextInput.AlignVCenter
                     color: root.theme.foreground
                     selectionColor: root.theme.primary
-                    font.family: root.config.theme.fonts.sans
+                    font.family: root.fonts.sans
                     font.pixelSize: 18
                     text: root.query
                     maximumLength: root.dmenuId ? 32768 : 200
@@ -624,7 +630,7 @@ Scope {
                             height: visible ? implicitHeight + 6 : 0
                             text: "TOP HIT"
                             color: root.theme.mutedForeground
-                            font.family: root.config.theme.fonts.sans
+                            font.family: root.fonts.sans
                             font.pixelSize: 11
                         }
                         Repeater {
@@ -641,7 +647,7 @@ Scope {
                                     height: visible ? implicitHeight + 4 : 0
                                     text: resultDelegate.modelData.group || ""
                                     color: root.theme.mutedForeground
-                                    font.family: root.config.theme.fonts.sans
+                                    font.family: root.fonts.sans
                                     font.pixelSize: 12
                                     textFormat: Text.PlainText
                                 }
@@ -649,7 +655,8 @@ Scope {
                                     width: resultDelegate.width
                                     theme: root.theme
                                     item: resultDelegate.modelData
-                                    fontFamily: root.config.theme.fonts.sans
+                                    fontFamily: root.fonts.sans
+                                    radius: root.embedded ? 8 : root.config.theme.radius
                                     selected: root.selected === resultDelegate.index
                                     onActivated: { root.selected = resultDelegate.index; root.activate(); }
                                     onHovered: root.selected = resultDelegate.index

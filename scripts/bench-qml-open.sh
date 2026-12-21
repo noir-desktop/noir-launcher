@@ -16,16 +16,24 @@ import time
 
 qml = str(Path("qml").resolve())
 ipc = ["qs", "-p", qml, "ipc", "call", "launcher"]
-if subprocess.run(ipc + ["status"], capture_output=True).returncode == 0:
+def ready():
+    result = subprocess.run(ipc + ["status"], capture_output=True, text=True)
+    return result.returncode == 0 and result.stdout.strip() in ("visible", "hidden")
+
+
+if ready():
     raise SystemExit("bench-qml-open: stop the development launcher before measuring")
-with tempfile.TemporaryFile(mode="w+") as log:
-    daemon = subprocess.Popen(["qs", "-p", qml], env=dict(os.environ, NOIR_LAUNCHER_LOG="1"),
-                              stdout=log, stderr=log)
+with tempfile.TemporaryDirectory() as temporary:
+    path = Path(temporary) / "launcher.log"
+    with path.open("w") as writer:
+        daemon = subprocess.Popen(["qs", "-p", qml], env=dict(os.environ, NOIR_LAUNCHER_LOG="1"),
+                                  stdout=writer, stderr=writer)
+    log = path.open()
     try:
         deadline = time.monotonic() + 10
-        while subprocess.run(ipc + ["status"], capture_output=True).returncode:
+        while not ready():
             if daemon.poll() is not None or time.monotonic() > deadline:
-                raise SystemExit("bench-qml-open: launcher failed to start")
+                raise SystemExit("bench-qml-open: launcher failed to start: " + path.read_text())
             time.sleep(0.05)
         measurements = []
         offset = 0
@@ -44,7 +52,7 @@ with tempfile.TemporaryFile(mode="w+") as log:
                     print(f"run {run + 1}: {elapsed} ms", flush=True)
                     break
                 if time.monotonic() > deadline:
-                    raise SystemExit("bench-qml-open: no first-frame event")
+                    raise SystemExit("bench-qml-open: no first-frame event: " + path.read_text())
                 time.sleep(0.002)
             subprocess.run(ipc + ["hide"], check=True, timeout=5)
             time.sleep(0.15)
@@ -53,6 +61,7 @@ with tempfile.TemporaryFile(mode="w+") as log:
         if median > 150:
             raise SystemExit(1)
     finally:
+        log.close()
         daemon.terminate()
         try:
             daemon.wait(timeout=5)

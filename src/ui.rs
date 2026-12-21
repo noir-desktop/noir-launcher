@@ -1090,7 +1090,7 @@ fn build_window(
             } else {
                 submenu_badge.set_visible(false);
             }
-            if should_collapse_list(query, submenu.is_some(), force_show) {
+            if should_collapse_list(filter_mode.get(), query, submenu.is_some(), force_show) {
                 populate_list_grouped(&list_box, &[], &row_meta, false);
                 current_results.borrow_mut().clear();
                 show_panel_state(false, false, None, false);
@@ -1640,10 +1640,11 @@ fn populate_list_grouped(
     }
 }
 
-/// Whether an empty query keeps the results panel collapsed: top-level
-/// categories stay hidden until Down forces the list open.
-fn should_collapse_list(query: &str, in_submenu: bool, force_show: bool) -> bool {
-    query.trim().is_empty() && !in_submenu && !force_show
+/// Whether an empty query keeps the results panel collapsed: `All` stays
+/// hidden until Down forces the list open, while a chip mode lists its
+/// entries right away.
+fn should_collapse_list(mode: FilterMode, query: &str, in_submenu: bool, force_show: bool) -> bool {
+    mode == FilterMode::All && query.trim().is_empty() && !in_submenu && !force_show
 }
 
 fn move_selection(list_box: &ListBox, delta: i32) {
@@ -1789,11 +1790,28 @@ mod tests {
 
     #[test]
     fn empty_query_stays_collapsed_until_down_forces_it_open() {
-        assert!(should_collapse_list("", false, false));
-        assert!(should_collapse_list("   ", false, false));
-        assert!(!should_collapse_list("", false, true));
-        assert!(!should_collapse_list("", true, false));
-        assert!(!should_collapse_list("term", false, false));
+        assert!(should_collapse_list(FilterMode::All, "", false, false));
+        assert!(should_collapse_list(FilterMode::All, "   ", false, false));
+        assert!(!should_collapse_list(FilterMode::All, "", false, true));
+        assert!(!should_collapse_list(FilterMode::All, "", true, false));
+        assert!(!should_collapse_list(FilterMode::All, "term", false, false));
+    }
+
+    #[test]
+    fn chip_modes_open_the_list_with_an_empty_query() {
+        assert!(!should_collapse_list(
+            FilterMode::Applications,
+            "",
+            false,
+            false
+        ));
+        assert!(!should_collapse_list(FilterMode::Scripts, "", false, false));
+        assert!(!should_collapse_list(
+            FilterMode::Applications,
+            "   ",
+            false,
+            false
+        ));
     }
 
     #[test]

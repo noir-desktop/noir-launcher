@@ -1,0 +1,96 @@
+#!/bin/sh
+set -eu
+usage() {
+    echo "Usage: noir-launcher [--background | --emoji | --script NAME | --open-plugin ID | --dmenu] [--placeholder TEXT] [--prompt TEXT] [--on-delete CMD]"
+}
+fail() { echo "noir-launcher: $*" >&2; exit 2; }
+mode=toggle
+placeholder=
+prompt=
+on_delete=
+arg=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --version) echo "noir-launcher 0.7.0"; exit 0 ;;
+        --background|--emoji|--dmenu)
+            [ "$mode" = toggle ] || fail "conflicting modes"
+            mode=${1#--}; shift ;;
+        --script|--open-plugin|--placeholder|--prompt|--on-delete)
+            option=$1; shift
+            [ "$#" -gt 0 ] && [ -n "$1" ] || fail "missing value for $option"
+            case "$option" in
+                --script|--open-plugin) [ "$mode" = toggle ] || fail "conflicting modes"; mode=${option#--}; arg=$1 ;;
+                --placeholder) placeholder=$1 ;;
+                --prompt) prompt=$1 ;;
+                --on-delete) on_delete=$1 ;;
+            esac
+            shift ;;
+        --script=*|--open-plugin=*|--placeholder=*|--prompt=*|--on-delete=*)
+            option=${1%%=*}; value=${1#*=}; shift
+            [ -n "$value" ] || fail "missing value for $option"
+            set -- "$option" "$value" "$@" ;;
+        *) fail "unknown option: $1" ;;
+    esac
+done
+if [ "$mode" != dmenu ] && [ -n "$placeholder$prompt$on_delete" ]; then
+    fail "dmenu options require --dmenu"
+fi
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+qml=$here/../share/noir-launcher/qml
+[ -d "$qml" ] || qml=$here/../qml
+target=shell
+ipc() {
+    if [ "$target" = shell ]; then
+        qs -c noir-shell ipc call launcher "$@"
+    else
+        qs -p "$qml" ipc call launcher "$@"
+    fi
+}
+available() {
+    status=$(ipc status 2>/dev/null) || return 1
+    [ "$status" = visible ] || [ "$status" = hidden ]
+}
+if ! available; then
+    target=standalone
+    if ! available; then
+        qs -n -d -p "$qml" || exit 1
+        [ "$mode" = background ] && exit 0
+        attempt=0
+        until available; do
+            attempt=$((attempt + 1))
+            [ "$attempt" -lt 100 ] || exit 1
+            sleep 0.05
+        done
+    fi
+fi
+case "$mode" in
+    background) exit 0 ;;
+    toggle|emoji) ipc "$mode" >/dev/null; exit $? ;;
+    script) ipc script "$arg" >/dev/null; exit $? ;;
+    open-plugin) ipc openPlugin "$arg" >/dev/null; exit $? ;;
+esac
+
+[ -n "${XDG_RUNTIME_DIR:-}" ] || fail "XDG_RUNTIME_DIR is required"
+dir=$XDG_RUNTIME_DIR/noir-launcher
+umask 077
+mkdir -p -m 700 -- "$dir"
+[ ! -L "$dir" ] && [ "$(stat -c '%u:%a' -- "$dir")" = "$(id -u):700" ] || fail "invalid runtime directory"
+base=$(mktemp "$dir/request.XXXXXXXX")
+id=${base##*/}
+cleanup() { rm -f -- "$base" "$base.in" "$base.json" "$base.out"; }
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$base.in"
+python3 - "$placeholder" "$prompt" "$on_delete" "${NOIR_LAUNCHER_DMENU_AUTOPICK:-0}" > "$base.json" <<'PY'
+import json
+import sys
+print(json.dumps(dict(placeholder=sys.argv[1], prompt=sys.argv[2], on_delete=sys.argv[3], autopick=sys.argv[4] == "1")))
+PY
+mkfifo -m 600 -- "$base.out"
+ipc dmenu "$id" >/dev/null || exit 1
+{
+    IFS= read -r status || exit 1
+    [ "$status" = OK ] || exit 1
+    cat
+} < "$base.out"

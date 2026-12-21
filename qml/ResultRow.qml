@@ -41,7 +41,7 @@ Rectangle {
             visible: root.item.kind !== "app" && root.item.kind !== "emoji"
             Layout.preferredWidth: 20
             Layout.preferredHeight: 20
-            name: root.item.icon || (root.item.kind === "calc" ? "calculator" : "package")
+            name: root.item.icon && /^[a-z0-9-]+$/.test(root.item.icon) ? root.item.icon : (root.item.kind === "calc" ? "calculator" : "package")
             tint: root.selected ? root.onAccent : root.theme.foreground
         }
 
@@ -73,7 +73,7 @@ Rectangle {
         }
 
         Text {
-            text: ({ app: "Application", script: "Script", calc: "Calculator", submenu: "Category", copy: "Copy", settings: "Settings", emoji: "Emoji" })[root.item.kind] || "Plugin"
+            text: ({ app: "Application", script: "Script", calc: "Calculator", submenu: "Category", copy: "Copy", settings: "Settings", emoji: "Emoji", dmenu: "" })[root.item.kind] || "Plugin"
             color: root.selected ? root.onAccent : root.theme.mutedForeground
             font.family: root.fontFamily
             font.pixelSize: 12

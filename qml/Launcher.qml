@@ -12,9 +12,80 @@ import "lib/calc.js" as Calc
 import "lib/scripts.js" as Scripts
 import "lib/emojis.js" as Emojis
 import "lib/providers.js" as Providers
+import "lib/dmenu.js" as Dmenu
 
 Scope {
     id: root
+
+    property string dmenuId: ""
+    property var dmenuEntries: []
+    property var dmenuOptions: ({})
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") + "/noir-launcher"
+
+    function startDmenu(id) {
+        if (!/^request\.[a-zA-Z0-9]{8}$/.test(id) || !Quickshell.env("XDG_RUNTIME_DIR")) return;
+        if (dmenuId) finishDmenu(false, "");
+        show();
+        dmenuId = id;
+        dmenuInput.path = runtimeDir + "/" + id + ".in";
+        dmenuConfig.path = runtimeDir + "/" + id + ".json";
+        try {
+            dmenuOptions = JSON.parse(dmenuConfig.text());
+            dmenuEntries = Dmenu.parse(dmenuInput.text());
+        } catch (_) {
+            finishDmenu(false, "");
+            return;
+        }
+        if (dmenuOptions.autopick === true && dmenuEntries.length) finishDmenu(true, dmenuEntries[0].text);
+    }
+
+    function finishDmenu(ok, text) {
+        if (!dmenuId) return;
+        const path = runtimeDir + "/" + dmenuId + ".out";
+        dmenuId = "";
+        dmenuEntries = [];
+        const writer = dmenuWriter.createObject(root, { command: ["timeout", "15s", "tee", path], response: ok ? "OK\n" + text + "\n" : "CANCEL\n" });
+        writer.running = true;
+        hide();
+    }
+
+    function deleteDmenu() {
+        const row = results[selected];
+        if (!row || typeof dmenuOptions.on_delete !== "string" || !dmenuOptions.on_delete || dmenuDelete.running) return;
+        dmenuDelete.targetRow = row.payload;
+        dmenuDelete.requestId = dmenuId;
+        dmenuDelete.command = ["sh", "-c", dmenuOptions.on_delete + ' "$1"', "noir-launcher", row.payload.text];
+        dmenuDelete.running = true;
+    }
+
+    FileView { id: dmenuInput; blockAllReads: true; printErrors: false }
+    FileView { id: dmenuConfig; blockAllReads: true; printErrors: false }
+    Component {
+        id: dmenuWriter
+        Process {
+            required property string response
+            stdinEnabled: true
+            onStarted: { write(response); stdinEnabled = false; }
+            stdout: StdioCollector {}
+            onExited: destroy()
+        }
+    }
+    Process {
+        id: dmenuDelete
+        property var targetRow: null
+        property string requestId: ""
+        onExited: code => {
+            if (code === 0 && requestId === root.dmenuId) {
+                const index = root.dmenuEntries.indexOf(targetRow);
+                if (index >= 0) {
+                    const next = root.dmenuEntries.slice();
+                    next.splice(index, 1);
+                    root.dmenuEntries = next;
+                    root.selected = Math.max(0, Math.min(root.selected, root.results.length - 1));
+                }
+            }
+        }
+    }
 
     property var shellTheme: null
     property bool embedded: false
@@ -36,7 +107,7 @@ Scope {
         providerGeneration++;
         providerResults = {};
         providerTimer.stop();
-        if (opened && (pluginMode || (mode === "All" && !category && !inlineScript && query.trim().length >= 2 && !query.startsWith(":"))))
+        if (opened && !dmenuId && (pluginMode || (mode === "All" && !category && !inlineScript && query.trim().length >= 2 && !query.startsWith(":"))))
             providerTimer.restart();
     }
 
@@ -132,6 +203,9 @@ Scope {
 
     function buildResults() {
         const text = query.trim();
+        if (dmenuId) return Dmenu.rank(query, dmenuEntries).map((entry, index) => ({
+            id: "dmenu:" + index, kind: "dmenu", title: entry.text, icon: entry.icon, payload: entry
+        }));
         if (pluginMode) return providerResults[pluginMode] || [];
         if (inlineScript) return inlineOutput ? [{ id: "copy", kind: "copy", title: inlineOutput, payload: inlineOutput }] : [];
         if (text.startsWith(":")) return Emojis.search(text, config.window.max_results, usage);
@@ -215,6 +289,7 @@ Scope {
     }
 
     function hide() {
+        if (dmenuId) { finishDmenu(false, ""); return; }
         opened = false;
         refreshProviders();
         if (motionDuration === 0) presented = false;
@@ -274,6 +349,10 @@ Scope {
     function toggle() { if (opened) hide(); else show(); }
     function activate() {
         const item = results[selected];
+        if (dmenuId) {
+            finishDmenu(true, item ? item.payload.text : query);
+            return;
+        }
         if (!item) return;
         if (item.kind === "plugin") { openPlugin(item.payload); return; }
         if (item.kind === "plugin-result") { activateProvider(item, false); return; }
@@ -356,6 +435,7 @@ Scope {
         function emoji(): void { root.show(); root.query = ":"; }
         function script(name: string): void { root.openScript(name); }
         function openPlugin(id: string): void { root.openPlugin(id); }
+        function dmenu(id: string): void { root.startDmenu(id); }
         function status(): string { return root.opened ? "visible" : "hidden"; }
     }
 
@@ -423,17 +503,43 @@ Scope {
                 spacing: 8
 
                 Rectangle {
-                width: parent.width - 4 * 54 - 4 * parent.spacing
+                width: root.dmenuId ? parent.width : parent.width - 4 * 54 - 4 * parent.spacing
                 height: 54
                 radius: 27
                 color: root.theme.background
                 border.color: root.theme.primary
                 border.width: 1
 
+                Text {
+                    id: promptBadge
+                    anchors.left: parent.left
+                    anchors.leftMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!root.dmenuId && typeof root.dmenuOptions.prompt === "string" && root.dmenuOptions.prompt !== ""
+                    width: visible ? Math.min(implicitWidth, parent.width * 0.35) : 0
+                    color: root.theme.primary
+                    font.family: root.config.theme.fonts.sans
+                    font.pixelSize: 14
+                    text: visible ? root.dmenuOptions.prompt : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+                Text {
+                    anchors.left: input.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: input.right
+                    visible: input.text.length === 0
+                    text: root.dmenuId ? (root.dmenuOptions.placeholder || "Search") : (root.inlineScript ? root.inlineScript.title : "Search applications and scripts")
+                    color: root.theme.mutedForeground
+                    font.family: root.config.theme.fonts.sans
+                    font.pixelSize: 16
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
                 TextInput {
                     id: input
                     anchors.fill: parent
-                    anchors.leftMargin: 20
+                    anchors.leftMargin: promptBadge.visible ? promptBadge.width + 32 : 20
                     anchors.rightMargin: 20
                     verticalAlignment: TextInput.AlignVCenter
                     color: root.theme.foreground
@@ -441,14 +547,17 @@ Scope {
                     font.family: root.config.theme.fonts.sans
                     font.pixelSize: 18
                     text: root.query
-                    maximumLength: 200
-                    Accessible.name: "Search applications"
+                    maximumLength: root.dmenuId ? 32768 : 200
+                    Accessible.name: root.dmenuId ? (root.dmenuOptions.placeholder || root.dmenuOptions.prompt || "Search candidates") : "Search applications"
                     onTextEdited: { root.query = text; root.selected = 0; }
                     Keys.onEscapePressed: root.hide()
                     Keys.onTabPressed: root.setMode(root.mode === "All" ? "Applications" : root.mode === "Applications" ? "Scripts" : "All")
                     Keys.onBackPressed: if (!root.query && root.category) { root.category = ""; root.selected = 0; }
                     Keys.onPressed: event => {
-                        if (event.key === Qt.Key_Delete && root.results[root.selected] && root.results[root.selected].kind === "plugin-result") {
+                        if (event.key === Qt.Key_Delete && root.dmenuId) {
+                            root.deleteDmenu();
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Delete && root.results[root.selected] && root.results[root.selected].kind === "plugin-result") {
                             root.activateProvider(root.results[root.selected], true);
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Backspace && !root.query && root.pluginMode) {
@@ -472,7 +581,7 @@ Scope {
                 }
 
                 Repeater {
-                    model: [
+                    model: root.dmenuId ? [] : [
                         { name: "Applications", icon: "layout-grid", available: true },
                         { name: "Files", icon: "folder", available: false },
                         { name: "Scripts", icon: "terminal", available: true },
@@ -511,7 +620,7 @@ Scope {
                         width: scrolling.width
                         spacing: 4
                         Text {
-                            visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript && !root.pluginMode && root.results.length > 0 && root.results[0].kind !== "plugin-result" && root.results[0].kind !== "plugin-error"
+                            visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript && !root.pluginMode && !root.dmenuId && root.results.length > 0 && root.results[0].kind !== "plugin-result" && root.results[0].kind !== "plugin-error"
                             height: visible ? implicitHeight + 6 : 0
                             text: "TOP HIT"
                             color: root.theme.mutedForeground

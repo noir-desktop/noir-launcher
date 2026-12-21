@@ -165,7 +165,20 @@ noir-ui = { path = "../noir-ui/rust" }
 
 Packagers: a source tarball holds no git history, so let Cargo fetch the git dependency with `cargo fetch --locked` before building offline.
 
+
+### QML migration performance
+
+Measure the development QML launcher with `sh scripts/bench-qml-open.sh`
+in a Wayland session. The first-frame median was 35 ms over 20 resident opens.
+The Rust launcher remains the installed entry point during the migration.
+
+
 ## Security
+
+The development QML launcher uses Quickshell IPC and a mode-700 directory
+under `$XDG_RUNTIME_DIR/noir-launcher` for dmenu input, flags and result FIFOs.
+The shim removes its request files on exit. Enabled launcher plugins execute
+as trusted user-owned adapters through the shell's plugin host protocol.
 
 - **Network:** none. The program has no network code and no telemetry.
 - **Theme tokens:** the `noir-ui` crate is compiled in and runs no network code; it ships color and motion constants plus the Lucide icon set only.
@@ -191,9 +204,3 @@ Issues are welcome. The maintainer prioritizes contributions that fit the three 
 ## License
 
 MIT, copyright Fernando Moreira. See [`LICENSE`](LICENSE).
-
-### QML migration performance
-
-The development QML launcher can be measured with `sh scripts/bench-qml-open.sh`
-in a Wayland session. The first-frame median was 35 ms over 20 resident opens.
-The Rust launcher remains the installed entry point during the migration.

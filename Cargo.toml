@@ -1,6 +1,6 @@
 [package]
 name = "noir-launcher"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "Minimal Wayland launcher in Rust with gtk4-layer-shell for dotfiles integration"
 license = "MIT"

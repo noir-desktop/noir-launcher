@@ -30,6 +30,11 @@ Scope {
     property var usage: Usage.parse("")
     property string focusedOutput: ""
     property bool opened: false
+    property bool presented: false
+    property bool framePending: false
+    readonly property var panelMotion: NoirUi.Motion
+    readonly property int motionDuration: panelMotion.duration(panelMotion.fadeMs, "panel")
+    readonly property real motionDistance: panelMotion.speed("panel") === 0 ? 0 : panelMotion.riseDistance
     property bool browse: false
     property bool hadFocus: false
     property int selected: 0
@@ -123,12 +128,17 @@ Scope {
         inlineOutput = "";
         selected = 0;
         hadFocus = false;
+        framePending = true;
         opened = true;
+        presented = true;
+        closeTimer.stop();
         input.forceActiveFocus();
     }
 
     function hide() {
         opened = false;
+        if (motionDuration === 0) presented = false;
+        else closeTimer.restart();
         inlineGeneration++;
         inlineTimer.stop();
         inlineProcess.running = false;
@@ -172,6 +182,12 @@ Scope {
                 root.inlineOutput = inlineStdout.text.slice(0, 65536).split(/\r?\n/).map(line => line.trim()).filter(Boolean).join("\n");
             }
         }
+    }
+
+    Timer {
+        id: closeTimer
+        interval: Math.min(100, root.motionDuration)
+        onTriggered: root.presented = false
     }
 
     function toggle() { if (opened) hide(); else show(); }
@@ -275,14 +291,14 @@ Scope {
 
     PanelWindow {
         id: window
-        visible: root.opened
+        visible: root.presented
         screen: Quickshell.screens.find(screen => screen.name === root.focusedOutput) || Quickshell.screens[0] || null
         anchors.top: true
         margins.top: root.config.window.top_margin
         margins.left: Math.max(0, root.config.window.offset_x * 2)
         margins.right: Math.max(0, -root.config.window.offset_x * 2)
         implicitWidth: root.config.window.width
-        implicitHeight: 54 + (root.results.length ? 8 + resultsColumn.implicitHeight : 0)
+        implicitHeight: 54 + root.motionDistance + (root.results.length ? 8 + resultPanel.height : 0)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -292,6 +308,12 @@ Scope {
         onVisibleChanged: if (visible) input.forceActiveFocus()
         Connections {
             target: window.contentItem.Window.window
+            function onFrameSwapped() {
+                if (root.opened && root.framePending) {
+                    root.framePending = false;
+                    if (Quickshell.env("NOIR_LAUNCHER_LOG") === "1") console.log("visible " + Date.now());
+                }
+            }
             function onActiveChanged() {
                 if (window.contentItem.Window.window.active) root.hadFocus = true;
                 else if (root.hadFocus) root.hide();
@@ -299,8 +321,16 @@ Scope {
         }
 
         Column {
-            anchors.fill: parent
+            width: parent.width
+            y: root.opened ? 0 : root.motionDistance
+            opacity: root.opened ? 1 : 0
             spacing: 8
+            Behavior on y {
+                NumberAnimation { duration: root.opened ? root.motionDuration : Math.min(100, root.motionDuration); easing.type: Easing.OutCubic }
+            }
+            Behavior on opacity {
+                NumberAnimation { duration: root.opened ? root.motionDuration : Math.min(100, root.motionDuration); easing.type: Easing.OutCubic }
+            }
 
             Row {
                 width: parent.width
@@ -355,66 +385,65 @@ Scope {
                         { name: "Scripts", icon: "terminal", available: true },
                         { name: "Clipboard", icon: "clipboard", available: false }
                     ]
-                    delegate: Rectangle {
+                    delegate: Chip {
                         required property var modelData
-                        width: 54
-                        height: 54
-                        radius: 27
-                        opacity: modelData.available ? 1 : 0.35
-                        color: root.mode === modelData.name ? root.theme.elevated : root.theme.background
-                        border.color: root.mode === modelData.name ? root.theme.primary : root.theme.border
-                        Accessible.name: modelData.name
-                        Accessible.role: Accessible.Button
-                        Accessible.ignored: !modelData.available
-                        NoirUi.Icon {
-                            anchors.centerIn: parent
-                            width: 22
-                            height: 22
-                            name: parent.modelData.icon
-                            tint: root.theme.foreground
-                        }
-                        TapHandler { enabled: modelData.available; onTapped: root.setMode(modelData.name) }
-                        HoverHandler { enabled: modelData.available; cursorShape: Qt.PointingHandCursor }
+                        theme: root.theme
+                        text: modelData.name
+                        iconName: modelData.icon
+                        enabled: modelData.available
+                        selected: root.mode === modelData.name
+                        onClicked: root.setMode(modelData.name)
                     }
                 }
             }
 
-            Column {
-                id: resultsColumn
+            Rectangle {
+                id: resultPanel
+                visible: root.results.length > 0
                 width: parent.width
-                Repeater {
-                    model: root.results
-                    Rectangle {
-                        required property var modelData
-                        required property int index
-                        width: resultsColumn.width
-                        height: 42 + (index === 0 && root.mode === "All" && root.query.trim() ? 16 : 0)
-                        radius: root.config.theme.radius
-                        color: root.selected === index ? root.theme.elevated : root.theme.surface
-                        Accessible.name: modelData.title
-                        Accessible.role: Accessible.Button
+                height: Math.min(resultsColumn.implicitHeight + 24, Math.max(70, window.screen ? window.screen.height - root.config.window.top_margin - 90 : 450))
+                radius: NoirUi.Tokens.radiusFrame
+                color: root.theme.background
+                border.color: root.theme.primary
+
+                Flickable {
+                    id: scrolling
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    contentHeight: resultsColumn.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Column {
+                        id: resultsColumn
+                        width: scrolling.width
+                        spacing: 4
                         Text {
-                            visible: index === 0 && root.mode === "All" && root.query.trim() !== ""
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.leftMargin: 16
-                            color: root.theme.mutedForeground
-                            font.pixelSize: 11
+                            visible: root.mode === "All" && !root.category && root.query.trim() !== "" && !root.inlineScript
+                            height: visible ? implicitHeight + 6 : 0
                             text: "TOP HIT"
+                            color: root.theme.mutedForeground
+                            font.family: root.config.theme.fonts.sans
+                            font.pixelSize: 11
                         }
-                        Text {
-                            anchors.fill: parent
-                            anchors.topMargin: index === 0 && root.mode === "All" && root.query.trim() ? 16 : 0
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 16
-                            verticalAlignment: Text.AlignVCenter
-                            color: root.theme.foreground
-                            text: modelData.kind === "emoji" ? modelData.payload + "  " + modelData.title : modelData.title
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
+                        Repeater {
+                            model: root.results
+                            ResultRow {
+                                required property var modelData
+                                required property int index
+                                width: resultsColumn.width
+                                theme: root.theme
+                                item: modelData
+                                fontFamily: root.config.theme.fonts.sans
+                                selected: root.selected === index
+                                onActivated: { root.selected = index; root.activate(); }
+                                onHovered: root.selected = index
+                                onSelectedChanged: if (selected) {
+                                    if (y < scrolling.contentY) scrolling.contentY = y;
+                                    else if (y + height > scrolling.contentY + scrolling.height)
+                                        scrolling.contentY = y + height - scrolling.height;
+                                }
+                            }
                         }
-                        TapHandler { onTapped: { root.selected = index; root.activate(); } }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.selected = index }
                     }
                 }
             }

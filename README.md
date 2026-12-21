@@ -191,3 +191,9 @@ Issues are welcome. The maintainer prioritizes contributions that fit the three 
 ## License
 
 MIT, copyright Fernando Moreira. See [`LICENSE`](LICENSE).
+
+### QML migration performance
+
+The development QML launcher can be measured with `sh scripts/bench-qml-open.sh`
+in a Wayland session. The first-frame median was 35 ms over 20 resident opens.
+The Rust launcher remains the installed entry point during the migration.

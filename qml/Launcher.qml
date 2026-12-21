@@ -10,6 +10,7 @@ import "lib/usage.js" as Usage
 import "lib/exec.js" as Exec
 import "lib/calc.js" as Calc
 import "lib/scripts.js" as Scripts
+import "lib/emojis.js" as Emojis
 
 Scope {
     id: root
@@ -36,6 +37,10 @@ Scope {
     property string mode: "All"
     property string category: ""
     property var scripts: []
+    property var inlineScript: null
+    property string inlineOutput: ""
+    property int inlineGeneration: 0
+    readonly property var settingsItem: ({ id: "settings", kind: "settings", title: "Settings", subtitle: "Open config.json in the default editor", keywords: ["settings", "config", "config.json", "theme", "preferences"], icon: "settings" })
     readonly property var categories: [
         { title: "Apps", subtitle: "Installed applications" },
         { title: "Scripts", subtitle: "Scripts from ~/.dotfiles" },
@@ -47,11 +52,13 @@ Scope {
         id: "app:" + entry.execString, title: entry.name, subtitle: entry.genericName || entry.comment,
         keywords: Array.from(entry.keywords), icon: entry.icon, kind: "app", payload: entry
     })).sort((a, b) => a.title.localeCompare(b.title))
-    readonly property var catalog: categories.concat(scripts, apps)
+    readonly property var catalog: categories.concat(scripts, [settingsItem], apps)
     readonly property var results: buildResults()
 
     function buildResults() {
         const text = query.trim();
+        if (inlineScript) return inlineOutput ? [{ id: "copy", kind: "copy", title: inlineOutput, payload: inlineOutput }] : [];
+        if (text.startsWith(":")) return Emojis.search(text, config.window.max_results, usage);
         let items = catalog;
         if (category) items = category === "Apps" ? apps : scripts.filter(item => item.category.toLowerCase() === category.toLowerCase());
         else if (mode === "Applications") items = apps;
@@ -112,13 +119,61 @@ Scope {
         browse = false;
         mode = "All";
         category = "";
+        inlineScript = null;
+        inlineOutput = "";
         selected = 0;
         hadFocus = false;
         opened = true;
         input.forceActiveFocus();
     }
 
-    function hide() { opened = false; }
+    function hide() {
+        opened = false;
+        inlineGeneration++;
+        inlineTimer.stop();
+        inlineProcess.running = false;
+    }
+
+    function openScript(name) {
+        const item = scripts.find(item => item.title.toLowerCase() === name.toLowerCase() && item.payload.output);
+        if (!item) return;
+        show();
+        inlineScript = item;
+        inlineTimer.restart();
+    }
+
+    onQueryChanged: {
+        if (!inlineScript) return;
+        inlineOutput = "";
+        inlineGeneration++;
+        inlineProcess.running = false;
+        inlineTimer.restart();
+    }
+
+    Timer {
+        id: inlineTimer
+        interval: 300
+        onTriggered: {
+            if (inlineProcess.running) { restart(); return; }
+            if (!root.inlineScript || !root.opened) return;
+            inlineProcess.generation = root.inlineGeneration;
+            inlineProcess.command = ["sh", root.localPath("scripts/inline-script"),
+                root.inlineScript.payload.path, root.query].concat(root.config.script_dirs);
+            inlineProcess.running = true;
+        }
+    }
+
+    Process {
+        id: inlineProcess
+        property int generation: -1
+        stdout: StdioCollector { id: inlineStdout }
+        onExited: code => {
+            if (code === 0 && generation === root.inlineGeneration && root.opened) {
+                root.inlineOutput = inlineStdout.text.slice(0, 65536).split(/\r?\n/).map(line => line.trim()).filter(Boolean).join("\n");
+            }
+        }
+    }
+
     function toggle() { if (opened) hide(); else show(); }
     function activate() {
         const item = results[selected];
@@ -129,7 +184,27 @@ Scope {
             selected = 0;
             return;
         }
-        if (item.kind === "calc") {
+        if (item.kind === "settings") {
+            const defaults = Config.parse("", home, {}, defaultTheme).value;
+            const colors = defaults.theme;
+            const file = { window: defaults.window, terminal: defaults.terminal, script_dirs: defaults.script_dirs,
+                theme: { colors: { background: String(colors.background), surface: String(colors.surface),
+                    selected: String(colors.elevated), border: String(colors.border), foreground: String(colors.foreground),
+                    muted: String(colors.mutedForeground), accent: String(colors.primary) }, fonts: colors.fonts, radius: colors.radius } };
+            Quickshell.execDetached(["sh", localPath("scripts/open-config"), configDir + "/config.json", JSON.stringify(file, null, 2)]);
+            hide();
+            return;
+        }
+        if (item.kind === "script" && item.payload.output) {
+            openScript(item.title);
+            return;
+        }
+        if (item.kind === "calc" || item.kind === "copy" || item.kind === "emoji") {
+            if (item.kind === "emoji") {
+                Usage.record(usage, item.id);
+                usage = Object.assign({}, usage);
+                usageWriter.createObject(root, { key: item.id }).running = true;
+            }
             Quickshell.execDetached(["wl-copy", "--", item.payload]);
             hide();
             return;
@@ -178,6 +253,8 @@ Scope {
         function toggle(): void { root.toggle(); }
         function show(): void { root.show(); }
         function hide(): void { root.hide(); }
+        function emoji(): void { root.show(); root.query = ":"; }
+        function script(name: string): void { root.openScript(name); }
         function status(): string { return root.opened ? "visible" : "hidden"; }
     }
 
@@ -332,7 +409,8 @@ Scope {
                             anchors.rightMargin: 16
                             verticalAlignment: Text.AlignVCenter
                             color: root.theme.foreground
-                            text: modelData.title
+                            text: modelData.kind === "emoji" ? modelData.payload + "  " + modelData.title : modelData.title
+                            textFormat: Text.PlainText
                             elide: Text.ElideRight
                         }
                         TapHandler { onTapped: { root.selected = index; root.activate(); } }

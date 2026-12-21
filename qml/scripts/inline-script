@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+[ "$#" -ge 2 ] || exit 2
+path=$1
+query=$2
+shift 2
+resolved=$(realpath -e -- "$path") || exit 1
+for directory do
+    root=$(realpath -e -- "$directory") || continue
+    case "$resolved" in
+        "$root"/*)
+            [ -f "$resolved" ] && [ -x "$resolved" ] || exit 1
+            exec timeout --kill-after=1s 5s "$resolved" "$query"
+            ;;
+    esac
+done
+exit 1

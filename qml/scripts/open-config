@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+path=$1
+mkdir -p -- "$(dirname -- "$path")"
+if [ ! -e "$path" ]; then
+    (umask 077; set -C; printf '%s\n' "$2" > "$path") || exit 1
+fi
+exec xdg-open "$path"

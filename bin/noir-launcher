@@ -73,8 +73,11 @@ available() {
 shell_up() {
     qs -c noir-shell ipc call plugins launcherList >/dev/null 2>&1
 }
+plugin_installed() {
+    [ -d "$config_home/noir-shell/plugins/noir-launcher" ]
+}
 if ! available; then
-    if shell_up; then
+    if shell_up && plugin_installed; then
         echo "noir-launcher: the shell is running but the Launcher plugin is disabled; enable it in Settings" >&2
         exit 1
     fi

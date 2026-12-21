@@ -18,7 +18,8 @@ case "$*" in
 esac
 FAKE
 chmod +x "$temp/bin/qs"
-export PATH="$temp/bin:$PATH" QS_LOG="$temp/qs.log"
+export PATH="$temp/bin:$PATH" QS_LOG="$temp/qs.log" XDG_CONFIG_HOME="$temp/config"
+mkdir -p "$XDG_CONFIG_HOME/noir-shell/plugins/noir-launcher"
 
 # Shell up, plugin off: toggle and background refuse and never spawn standalone.
 export SHELL_UP=1
@@ -32,6 +33,13 @@ code=0
 printf 'a\n' | sh bin/noir-launcher --dmenu >/dev/null 2>&1 || code=$?
 [ "$code" -ne 0 ] || { echo "dmenu did not refuse with the plugin off"; exit 1; }
 if grep -q -- '-n -d -p' "$QS_LOG"; then echo "spawned standalone with the plugin off"; exit 1; fi
+
+# Shell up, plugin not installed: background falls back to standalone.
+rm -rf "$XDG_CONFIG_HOME"
+: > "$QS_LOG"
+export SHELL_UP=1
+sh bin/noir-launcher --background >/dev/null 2>&1 || { echo "background failed without the plugin"; exit 1; }
+grep -q -- '-n -d -p' "$QS_LOG" || { echo "no standalone fallback without the plugin"; exit 1; }
 
 # Shell down: background still starts the standalone fallback.
 export SHELL_UP=0

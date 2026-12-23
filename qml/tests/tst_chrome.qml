@@ -17,7 +17,7 @@ Item {
         id: chip
         x: 10
         y: 10
-        label: "Applications"
+        accessibleName: "Applications"
         iconName: "layout-grid"
         variant: "default"
     }
@@ -39,9 +39,15 @@ Item {
             compare(chip.background.color, NoirUi.Theme.border);
             chip.variant = "selected";
             tryCompare(chip.background, "color", Qt.alpha(NoirUi.Theme.primary, 0.18));
-            compare(chip.textItem.color, NoirUi.Theme.primary);
+            compare(chip.iconItem.tint, NoirUi.Theme.primary);
             chip.variant = "default";
             tryCompare(chip.background, "color", NoirUi.Theme.border);
+        }
+
+        function test_chip_is_icon_only() {
+            verify(!chip.textItem.visible, "mode chip has no label");
+            compare(chip.width, chip.height);
+            compare(chip.Accessible.name, "Applications");
         }
 
         function test_row_fill() {

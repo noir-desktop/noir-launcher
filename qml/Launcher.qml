@@ -659,7 +659,6 @@ Scope {
                             model: root.visibleChips
                             delegate: NoirUi.Button {
                                 required property var modelData
-                                label: modelData.name
                                 iconName: modelData.icon === "terminal" ? "zap" : modelData.icon
                                 variant: root.activeChip === modelData.name ? "selected" : "default"
                                 focusPolicy: Qt.NoFocus

@@ -657,12 +657,13 @@ Scope {
                         spacing: 6
                         Repeater {
                             model: root.visibleChips
-                            delegate: Chip {
+                            delegate: NoirUi.Button {
                                 required property var modelData
-                                theme: root.theme
-                                text: modelData.name
+                                label: modelData.name
                                 iconName: modelData.icon === "terminal" ? "zap" : modelData.icon
-                                selected: root.activeChip === modelData.name
+                                variant: root.activeChip === modelData.name ? "selected" : "default"
+                                focusPolicy: Qt.NoFocus
+                                accessibleName: modelData.name
                                 onClicked: root.setMode(modelData.name)
                             }
                         }

@@ -13,13 +13,13 @@ Item {
         elevated: NoirUi.Theme.elevated
     })
 
-    LauncherUi.Chip {
+    NoirUi.Button {
         id: chip
         x: 10
         y: 10
-        theme: parent.theme
-        text: "Applications"
+        label: "Applications"
         iconName: "layout-grid"
+        variant: "default"
     }
 
     LauncherUi.ResultRow {
@@ -36,18 +36,12 @@ Item {
         when: windowShown
 
         function test_chip_fill() {
-            mouseMove(chip.parent, 250, 10);
-            compare(chip.implicitWidth, 36);
-            compare(chip.background.color, Qt.rgba(0, 0, 0, 0));
-            mouseMove(chip, 10, 10);
-            tryCompare(chip.background, "color", chip.theme.primary);
-            compare(chip.contentItem.tint, chip.theme.background);
-            mouseMove(chip.parent, 250, 10);
-            chip.selected = true;
-            compare(chip.background.color, chip.theme.primary);
-            compare(chip.contentItem.tint, chip.theme.background);
-            chip.selected = false;
-            compare(chip.background.color, Qt.rgba(0, 0, 0, 0));
+            compare(chip.background.color, NoirUi.Theme.border);
+            chip.variant = "selected";
+            tryCompare(chip.background, "color", Qt.alpha(NoirUi.Theme.primary, 0.18));
+            compare(chip.textItem.color, NoirUi.Theme.primary);
+            chip.variant = "default";
+            tryCompare(chip.background, "color", NoirUi.Theme.border);
         }
 
         function test_row_fill() {
